@@ -1,5 +1,6 @@
 package com.example.githubusers.ui.users
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,20 +25,44 @@ fun UsersScreen(
 ) {
     // The screen only reads the StateFlow, it never calls the API itself
     val users by vm.users.collectAsStateWithLifecycle()
+    val selection by vm.selection.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { vm.load() }
 
     LazyColumn(modifier = modifier) {
         items(users, key = { it.id }) { user ->
-            UserRow(user)
+            UserRow(
+                user = user,
+                detail = selection?.takeIf { it.login == user.login }?.detail,
+                onClick = { vm.select(user.login) },
+            )
             HorizontalDivider()
         }
     }
 }
 
 @Composable
-private fun UserRow(user: User) {
-    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+private fun UserRow(user: User, detail: DetailState?, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(16.dp),
+    ) {
         Text(user.login, style = MaterialTheme.typography.titleMedium)
+        if (detail != null) DetailText(detail)
+    }
+}
+
+@Composable
+fun DetailText(detail: DetailState) {
+    val style = MaterialTheme.typography.bodySmall
+    when (detail) {
+        DetailState.Loading -> Text("Loading...", style = style)
+        is DetailState.Loaded -> {
+            // string templates print "null" if the JSON key was misspelled
+            Text("id = ${detail.user.id}", style = style)
+            Text("avatarUrl = ${detail.user.avatarUrl}", style = style)
+        }
     }
 }
