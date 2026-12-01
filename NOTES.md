@@ -421,3 +421,26 @@ The DAO keeps **one** observe query and one search query, and the ordering is UI
 | `PinnedFirst` | 5, 3 (pinned, newest first), then 4, 2, 1 |
 
 `mapsToUiModel` checks the mapping. Note 1 becomes `NoteUi(1, "banana", "yellow", "1 Jan 1970, 00:00", false)`: the second body line is not in the preview, and the zone is UTC in the test. A 60-character body is cut to 40, and an empty body gives an empty preview.
+
+## Section 4 - Relations & Constraints
+
+### Q16 (hands-on) - One notebook, many notes
+
+- `data/Notebook.kt`: `Notebook(id, name)`, `NotebookWithNotes(@Embedded notebook, @Relation(parentColumn = "id", entityColumn = "notebookId") notes)`, and `NotebookDao` with the query below.
+  ```kotlin
+  @Transaction @Query("SELECT * FROM notebooks ORDER BY name")
+  fun observeNotebooksWithNotes(): Flow<List<NotebookWithNotes>>
+  ```
+- `Note` gets `notebookId: Long?` with `ForeignKey(entity = Notebook::class, parentColumns = ["id"], childColumns = ["notebookId"], onDelete = CASCADE)` and `Index("notebookId")`. The column is nullable, so a note does not have to be in a notebook. When it is set, SQLite checks it.
+- The UI is a new **Notebooks** tab (`ui/notebooks/`). It shows each notebook with its notes, has "Add note" per notebook and "Delete notebook" (cascade).
+
+`Q16RelationTest` (device):
+```
+Q16 notebook: Home: [Groceries]
+Q16 notebook: Work: [Report, Meeting]          ("Loose note" has no notebook and is in none)
+Q16 FK: notebookId -> notebooks.id on_delete=CASCADE
+Q16 index: index_notes_notebookId
+Q16 index: index_notes_created_at
+```
+
+**Why `@Transaction` is needed:** Room does not use a SQL JOIN for `@Relation`. It runs **two** queries: `SELECT * FROM notebooks`, then `SELECT * FROM notes WHERE notebookId IN (...)`. Without a transaction, another write could land **between** the two. The result would then be inconsistent, for example a notebook whose notes were just moved, or notes of a notebook deleted between the queries. `@Transaction` runs both queries in one transaction, so the result is a consistent snapshot. If you leave it out, Room even warns at build time that the relation query should be in a transaction. For a large relation, the second query can also be split into chunks of 999 parameters, which only works safely inside a transaction.

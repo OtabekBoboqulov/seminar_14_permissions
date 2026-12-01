@@ -18,6 +18,7 @@ class Q08DebugButtonsUiTest {
     /** Presses the debug buttons in the real app. */
     @Test
     fun debugButtons() {
+        compose.onNodeWithText("Debug").performClick()
         compose.onNodeWithText("Blocking query on main").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("IllegalStateException", substring = true).assertExists()
