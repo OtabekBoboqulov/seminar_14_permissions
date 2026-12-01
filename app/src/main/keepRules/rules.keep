@@ -10,3 +10,8 @@
 #-keepclassmembers class fqcn.of.javascript.interface.for.webview {
 #   public *;
 #}
+# Gson fills User by reflection: keep its fields and their names
+-keep class com.example.githubusers.data.User { *; }
+# Retrofit reads the annotations of the service interface at runtime
+-keep,allowobfuscation interface com.example.githubusers.data.GitHubService
+-keepattributes Signature, RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations, AnnotationDefault

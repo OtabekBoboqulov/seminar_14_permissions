@@ -21,6 +21,8 @@ android {
 
     buildTypes {
         release {
+            // signed with the debug key only so the release build can be installed for the demo
+            signingConfig = signingConfigs.getByName("debug")
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
@@ -33,6 +35,8 @@ android {
     }
     buildFeatures {
         compose = true
+        // AGP 8+ does not generate BuildConfig by default; ApiInstance reads BuildConfig.DEBUG
+        buildConfig = true
     }
 }
 
