@@ -335,3 +335,23 @@ Q11 factory: instances after start + 2 rotations: 1
 **Two pitfalls I hit:**
 1. `android.util.Log` in the ViewModel's `init` → `RuntimeException: Method i in android.util.Log not mocked`. The ViewModel has to be pure Kotlin.
 2. `private val vm = NoteViewModel(dao)` as a field → `expected:<2> but was:<0>`. The field is created **before** the rule runs `setMain`, so `viewModelScope` was bound to the real (missing) Main dispatcher and the inserts never ran. Fixed with `by lazy`.
+
+### Q13 (theory) - `stateIn(viewModelScope, WhileSubscribed(5_000), emptyList())`
+
+`stateIn` turns the cold DAO `Flow` (one SQL subscription per collector) into one hot `StateFlow` that is shared by all collectors and always has a value.
+
+| Argument | What it does |
+|---|---|
+| `viewModelScope` | The scope that runs the shared upstream collection. It is cancelled in `onCleared()`, so the Room query stops when the ViewModel dies. |
+| `SharingStarted.WhileSubscribed(5_000)` | Starts collecting the DAO flow when the first subscriber appears. After the **last** subscriber leaves, it keeps it running for 5 s and then cancels it. |
+| `emptyList()` | The initial `value`, which the UI sees before the first query result arrives. `StateFlow` must always have a value. |
+
+**Why 5 000 ms:**
+- **Rotation:** the old Activity stops collecting and the new one starts again after a few hundred milliseconds. 5 s is longer than any configuration change, so the upstream is **not** cancelled. The Room query is not restarted, and the screen keeps the last list with no flash of `emptyList()`.
+- **Backgrounding:** with `collectAsStateWithLifecycle` the UI stops collecting at `onStop`. After 5 s the upstream is cancelled, so Room stops observing and re-querying while nobody looks. When the user returns, collection restarts and Room sends the current rows. The `StateFlow` meanwhile keeps the last value.
+
+**`SharingStarted.Eagerly`:** the DAO flow starts right away in `init` and runs until `onCleared()`, even when no screen is visible. Every write while the app is in the background re-runs the query for nothing, which wastes battery and CPU. (`Lazily` starts at the first subscriber and never stops.)
+
+**`collectAsState()` vs `collectAsStateWithLifecycle()`:**
+- `collectAsState()` collects as long as the composable is in the composition. That includes when the app is in the background (STOPPED), so the flow stays active and `WhileSubscribed` never sees zero subscribers.
+- `collectAsStateWithLifecycle()` (from `lifecycle-runtime-compose`) collects only while the lifecycle is at least `STARTED`. It stops at `onStop` and restarts at `onStart`. This is what lets the 5 s timeout actually stop the Room query in the background.
