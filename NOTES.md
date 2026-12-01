@@ -93,3 +93,24 @@ CREATE INDEX `index_notes_created_at` ON `notes` (`created_at`)
 - The `Boolean` `pinned` is stored as `INTEGER` (0 or 1).
 
 Screenshot of the app: `screenshots/q03_three_notes.png`.
+
+### Q4 (hands-on) - What the DAO returns
+
+`data/NoteDao.kt` has `insert(): Long`, `insertAll(): List<Long>`, `update(): Int`, `delete(): Int` and `@Query deleteById(id): Int`.
+The test `Q04DaoReturnValuesTest` runs on an in-memory database. Its logcat output (tag `SEMINAR`) on the device:
+
+```
+Q04 insert -> new row id: 1
+Q04 insertAll -> row ids: [2, 3]
+Q04 update(existing) -> rows changed: 1
+Q04 update(missing id 999) -> rows changed: 0
+Q04 delete(existing) -> rows deleted: 1
+Q04 delete(missing) -> rows deleted: 0
+Q04 deleteById(existing) -> rows deleted: 1
+Q04 deleteById(missing) -> rows deleted: 0
+Q04 duplicate PK -> android.database.sqlite.SQLiteConstraintException:
+    UNIQUE constraint failed: notes.id (code 1555 SQLITE_CONSTRAINT_PRIMARYKEY)
+```
+
+- **Missing row:** `@Update` and `@Delete` do **not** throw. They return `0` rows changed or deleted, so the caller has to check the number.
+- **Duplicate primary key:** the default strategy is `OnConflictStrategy.ABORT` (the generated SQL is `INSERT OR ABORT`). `@Insert` throws `android.database.sqlite.SQLiteConstraintException` (`SQLITE_CONSTRAINT_PRIMARYKEY`), and the statement is rolled back.
