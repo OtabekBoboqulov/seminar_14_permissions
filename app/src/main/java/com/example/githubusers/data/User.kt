@@ -1,6 +1,7 @@
 package com.example.githubusers.data
 
 import com.google.gson.annotations.SerializedName
+import com.squareup.moshi.Json
 
 /**
  * Subset of one item of GET /users.
@@ -12,6 +13,7 @@ data class User(
     val login: String,
     val id: Long,
     // JSON key is snake_case, Kotlin property is camelCase
-    @SerializedName("avatar_url")
+    @SerializedName("avatar_url") // Gson
+    @Json(name = "avatar_url") // Moshi (optional converter)
     val avatarUrl: String?, // nullable: a typo in the key gives null, not a crash
 )

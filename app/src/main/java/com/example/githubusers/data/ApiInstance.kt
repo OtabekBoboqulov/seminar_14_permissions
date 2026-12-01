@@ -1,10 +1,14 @@
 package com.example.githubusers.data
 
 import com.example.githubusers.BuildConfig
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.Converter
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import retrofit2.converter.moshi.MoshiConverterFactory
 
 /** The only place in the app where Retrofit is configured. Built once, reused everywhere. */
 object ApiInstance {
@@ -13,6 +17,16 @@ object ApiInstance {
 
     /** Optional part of task 9: set to true to see the Authorization header in Logcat. */
     private const val USE_FAKE_AUTH = false
+
+    /** Optional part of task 10: true = Moshi instead of Gson. GitHubService does not change. */
+    private const val USE_MOSHI = false
+
+    private val converterFactory: Converter.Factory
+        get() = if (USE_MOSHI) {
+            MoshiConverterFactory.create(Moshi.Builder().add(KotlinJsonAdapterFactory()).build())
+        } else {
+            GsonConverterFactory.create()
+        }
 
     // debug -> BASIC (method, URL, status, time); release -> NONE (nothing is logged)
     // with the fake token -> HEADERS, so the Authorization header is visible
@@ -38,7 +52,7 @@ object ApiInstance {
         Retrofit.Builder()
             .baseUrl(BASE_URL)
             .client(client)
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(converterFactory)
             .build()
     }
 

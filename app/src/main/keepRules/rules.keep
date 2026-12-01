@@ -15,3 +15,5 @@
 # Retrofit reads the annotations of the service interface at runtime
 -keep,allowobfuscation interface com.example.githubusers.data.GitHubService
 -keepattributes Signature, RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations, AnnotationDefault
+# Moshi's KotlinJsonAdapterFactory reads Kotlin metadata (only when USE_MOSHI = true)
+-keep class kotlin.Metadata { *; }
