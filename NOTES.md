@@ -443,4 +443,32 @@ Q16 index: index_notes_notebookId
 Q16 index: index_notes_created_at
 ```
 
-**Why `@Transaction` is needed:** Room does not use a SQL JOIN for `@Relation`. It runs **two** queries: `SELECT * FROM notebooks`, then `SELECT * FROM notes WHERE notebookId IN (...)`. Without a transaction, another write could land **between** the two. The result would then be inconsistent, for example a notebook whose notes were just moved, or notes of a notebook deleted between the queries. `@Transaction` runs both queries in one transaction, so the result is a consistent snapshot. If you leave it out, Room even warns at build time that the relation query should be in a transaction. For a large relation, the second query can also be split into chunks of 999 parameters, which only works safely inside a transaction.
+**Why `@Transaction` is needed:** Room does not use a SQL JOIN for `@Relation`. It runs **two** queries: `SELECT * FROM notebooks`, then `SELECT * FROM notes WHERE notebookId IN (...)`. Without a transaction, another write could land **between** the two. The result would then be inconsistent, for example a notebook whose notes were just moved, or notes of a notebook deleted between the queries. `@Transaction` runs both queries in one transaction, so the result is a consistent snapshot. When I removed `@Transaction`, KSP warned:
+```
+w: [ksp] .../data/Notebook.kt:41: The return value includes a data class with a @Relation. It is usually desired to annotate
+this function with @Transaction to avoid possibility of inconsistent results between the data class and its relations.
+``` For a large relation, the second query can also be split into chunks of 999 parameters, which only works safely inside a transaction.
+
+### Q17 (theory) - What a foreign key does, and what it does not
+
+"I defined the foreign key, so Room already prevents bad data and cleans up" is only half true. The **database** does both, and only with the right `onDelete` and with enforcement switched on.
+
+`onDelete` decides what happens to child rows (`notes`) when the parent row (`notebooks`) is deleted:
+
+| Action | When a parent row is deleted |
+|---|---|
+| `CASCADE` | The child rows are deleted too (all notes of the notebook). |
+| `RESTRICT` | The delete of the parent **fails immediately** with a constraint error while children exist, even inside a transaction. |
+| `SET_NULL` | The children stay, and their `notebookId` becomes `NULL`. The column must be nullable. |
+| `NO_ACTION` (default) | Like `RESTRICT`, but the check happens at the **end of the statement** (or transaction if `deferred = true`). If children still point to a missing parent at that point, it fails. It does **not** silently leave orphans while enforcement is on. |
+
+(`SET_DEFAULT` also exists and sets the column to its default value.) The same choices apply to `onUpdate` when the parent's key changes.
+
+**SQLite needs enforcement switched on.** For backwards compatibility SQLite **ignores** foreign keys unless every connection runs `PRAGMA foreign_keys = ON`. A plain `SQLiteOpenHelper` app that forgets this has foreign keys that are only documentation. Room switches this on for its connections when an entity declares foreign keys, so the constraint really is checked. Q18 shows the exception.
+
+**Room's build warning about a missing index.** Without `Index("notebookId")`, KSP printed:
+```
+w: [ksp] .../data/Note.kt:23: notebookId column references a foreign key but it is not part of an index. This may trigger
+full table scans whenever parent table is modified so you are highly advised to create an index that covers this column.
+```
+Each time a notebook is deleted or its id changes, SQLite must find the child rows (`SELECT ... FROM notes WHERE notebookId = ?`) to cascade or check. Without an index on the child column that is a **full scan of `notes` for every parent change**, which is slow on big tables. The same index also makes the `@Relation` query fast. Room only warns, because the schema is still valid.
