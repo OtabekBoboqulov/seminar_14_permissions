@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.IOException
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
@@ -32,16 +33,21 @@ class UsersViewModel : ViewModel() {
 
     private val service: GitHubService = retrofit.create(GitHubService::class.java)
 
-    private val _users = MutableStateFlow<List<User>>(emptyList())
-    val users: StateFlow<List<User>> = _users.asStateFlow()
+    private val _state = MutableStateFlow<UiState>(UiState.Loading)
+    val state: StateFlow<UiState> = _state.asStateFlow()
 
     private val _selection = MutableStateFlow<Selection?>(null)
     val selection: StateFlow<Selection?> = _selection.asStateFlow()
 
     fun load() {
-        if (_users.value.isNotEmpty()) return // already loaded (e.g. after rotation)
+        if (_state.value is UiState.Success) return // already loaded (e.g. after rotation)
+        _state.value = UiState.Loading
         viewModelScope.launch {
-            _users.value = service.users(perPage = PER_PAGE)
+            _state.value = try {
+                UiState.Success(service.users(perPage = PER_PAGE))
+            } catch (e: IOException) {
+                UiState.Error(e.message ?: "Network error")
+            }
         }
     }
 
