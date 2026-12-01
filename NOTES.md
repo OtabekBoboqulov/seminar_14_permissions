@@ -713,3 +713,31 @@ with addMigrations(*ALL_MIGRATIONS):
 ```
 
 The app uses `addMigrations(MIGRATION_1_2, MIGRATION_3_4)` (2→3 is the auto-migration). `DatabaseProvider` adds `fallbackToDestructiveMigration(dropAllTables = true)` **only when `BuildConfig.DEBUG`**, so a forgotten migration costs a developer their test data, never a user theirs.
+
+## Section 6 - Testing, Offline-first & Capstone
+
+### Q26 (hands-on) - DAO tests on an in-memory database
+
+`app/src/androidTest/.../NoteDaoTest.kt`:
+- `@Before createDb()` builds `Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()`. `allowMainThreadQueries()` is fine here: a test-only database, never the app's (Q8).
+- `@After closeDb()` closes it.
+- JUnit runs `@Before`/`@After` around **every** test, so each test gets its own fresh, empty database. `everyTestStartsWithAnEmptyDatabase` proves it: it always sees `count() == 0`, whatever order the runner picks (the order on the device was random, see below).
+
+`NoteDao` got `@Upsert suspend fun upsert(note: Note): Long` (and `FakeNoteDao` implements it).
+
+| Test | Checks |
+|---|---|
+| `insertAndRead` | insert, then `getById` and `observeAll().first()` |
+| `update` | `update()` returns 1, and title + pinned changed |
+| `delete` | `delete()` returns 1, `getById` is null, the other row stays |
+| `orderingNewestFirst` | `ORDER BY created_at DESC` with rows inserted out of order |
+| `searchWithParameter` | `LIKE '%' \|\| :q \|\| '%'`: 2 hits, a case-insensitive ASCII hit, no hit |
+| `upsertInsertsThenUpdates` | first upsert inserts, second returns `-1` and updates, `count()` stays 1 |
+| `everyTestStartsWithAnEmptyDatabase` | isolation |
+
+Device run:
+```
+upsertInsertsThenUpdates, orderingNewestFirst, insertAndRead, delete, update,
+everyTestStartsWithAnEmptyDatabase, searchWithParameter
+OK (7 tests)
+```

@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -16,6 +17,10 @@ interface NoteDao {
     /** Returns one row id per inserted note. */
     @Insert
     suspend fun insertAll(notes: List<Note>): List<Long>
+
+    /** Insert, or update the existing row with the same id (never deletes, unlike REPLACE). */
+    @Upsert
+    suspend fun upsert(note: Note): Long
 
     /** Returns the number of rows changed (0 if the id does not exist). */
     @Update

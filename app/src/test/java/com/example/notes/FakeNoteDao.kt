@@ -23,6 +23,9 @@ class FakeNoteDao(initial: List<Note> = emptyList()) : NoteDao {
 
     override suspend fun insertAll(notes: List<Note>): List<Long> = notes.map { insert(it) }
 
+    override suspend fun upsert(note: Note): Long =
+        if (note.id != 0L && update(note) == 1) -1 else insert(note)
+
     override suspend fun update(note: Note): Int {
         if (table.value.none { it.id == note.id }) return 0
         table.value = table.value.map { if (it.id == note.id) note else it }
