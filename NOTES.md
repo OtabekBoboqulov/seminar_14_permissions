@@ -491,3 +491,26 @@ Q18 RESTRICT delete -> android.database.sqlite.SQLiteConstraintException:
 Both failures throw the same exception class, and the SQLite code tells them apart:
 - **787** (`SQLITE_CONSTRAINT_FOREIGNKEY`): a child points to a parent that does not exist.
 - **1811** (`SQLITE_CONSTRAINT_TRIGGER`): SQLite implements `RESTRICT` as an immediate action that fires before the row is deleted.
+
+### Q19 (hands-on) - `REPLACE` is not an upsert
+
+`NotebookDao` has `insertOrReplace()` (`@Insert(onConflict = REPLACE)`) and `upsert()` (`@Upsert`).
+`Q19ReplaceVsUpsertTest` (device) seeds notebook 1 with 3 notes, with `CASCADE` on, then writes the same notebook with a new name:
+
+```
+Q19 REPLACE: notes before: 3
+Q19 REPLACE: returned row id 1, notes after: 0      <- all notes are gone
+Q19 UPSERT:  notes before: 3
+Q19 UPSERT:  returned -1, notes after: 3            <- notes kept, name updated
+```
+
+The SQL Room generated (`NotebookDao_Impl.kt`):
+```
+INSERT OR REPLACE INTO `notebooks` (`id`,`name`) VALUES (nullif(?, 0),?)                         -- REPLACE
+INSERT INTO `notebooks` (`id`,`name`) VALUES (nullif(?, 0),?)                                    -- @Upsert, step 1
+UPDATE `notebooks` SET `id` = ?,`name` = ? WHERE `id` = ?                                        -- @Upsert, step 2 on conflict
+```
+
+**Why REPLACE lost data:** SQLite's `OR REPLACE` resolves a primary-key conflict by **deleting** the existing row and then inserting a new one. With `recursive_triggers` off, that internal delete still performs foreign-key actions, so `ON DELETE CASCADE` deleted all 3 notes of the "old" notebook. The row comes back with the same id, but its children are gone, and nobody asked for a delete.
+
+**Why `@Upsert` did not:** it first tries a plain `INSERT`. On a unique or primary-key conflict it catches the error and runs an `UPDATE` of the existing row. The row is never deleted, so no cascade fires and the notes keep their `notebookId`. It returns `-1` when it updated instead of inserting. **Rule:** use `@Upsert` to "insert or update". `REPLACE` is only safe for rows that nothing references.

@@ -5,10 +5,12 @@ import androidx.room.Delete
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Relation
 import androidx.room.Transaction
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "notebooks")
@@ -28,6 +30,14 @@ data class NotebookWithNotes(
 interface NotebookDao {
     @Insert
     suspend fun insert(notebook: Notebook): Long
+
+    /** Q19: looks like an upsert, but on conflict SQLite DELETES the old row, then inserts. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertOrReplace(notebook: Notebook): Long
+
+    /** Q19: a real upsert: INSERT, and on a key conflict an UPDATE of the existing row. */
+    @Upsert
+    suspend fun upsert(notebook: Notebook): Long
 
     @Delete
     suspend fun delete(notebook: Notebook): Int
