@@ -2,6 +2,7 @@ package com.example.githubusers.ui.users
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.githubusers.data.ApiInstance
 import com.example.githubusers.data.GitHubService
 import com.example.githubusers.data.User
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -9,8 +10,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.IOException
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
 
 /** GitHub allows 60 requests per hour per IP and the class shares Wi-Fi. */
 const val PER_PAGE = 5
@@ -23,15 +22,10 @@ sealed interface DetailState {
 
 data class Selection(val login: String, val detail: DetailState)
 
-class UsersViewModel : ViewModel() {
-
-    // baseUrl must end with "/", otherwise build() throws IllegalArgumentException
-    private val retrofit = Retrofit.Builder()
-        .baseUrl("https://api.github.com/")
-        .addConverterFactory(GsonConverterFactory.create())
-        .build()
-
-    private val service: GitHubService = retrofit.create(GitHubService::class.java)
+class UsersViewModel(
+    // default value gives a no-arg constructor, so viewModel() can create it
+    private val service: GitHubService = ApiInstance.createService(GitHubService::class.java),
+) : ViewModel() {
 
     private val _state = MutableStateFlow<UiState>(UiState.Loading)
     val state: StateFlow<UiState> = _state.asStateFlow()
