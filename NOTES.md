@@ -539,3 +539,28 @@ Q20 after deleting 'Shopping': [home=0, urgent=1, work=1]     <- only junction r
 Q20 note_tag index: index_note_tag_tagId
 Q20 note_tag index: sqlite_autoindex_note_tag_1               <- the composite primary key (noteId, tagId)
 ```
+
+## Section 5 - Indexes & Migrations
+
+### Q21 (hands-on) - Does the query planner use the index?
+
+`Q21IndexPlanTest` (device, in-memory database):
+- **Seed:** 50,000 notes with `created_at` = 1..50,000, inserted in batches of 1,000 inside one `withTransaction`.
+- **Query:** `SELECT * FROM notes WHERE created_at > ?` with `? = 49,750`, the newest 0.5 %, which is 249 rows.
+- **Before/after:** first with `index_notes_created_at` dropped, then recreated.
+- **Timing:** the median of 15 runs, reading every row.
+
+```
+Q21 rows: 50000
+Q21 WITHOUT index plan: SCAN TABLE notes
+Q21 WITHOUT index median: 16979 µs
+Q21 WITH index plan: SEARCH TABLE notes USING INDEX index_notes_created_at (created_at>?)
+Q21 WITH index median: 679 µs
+```
+
+- **Without the index:** `SCAN TABLE notes` reads all 50,000 rows and tests each one, about **17 ms**.
+- **With the index:** `SEARCH ... USING INDEX` jumps to the first `created_at > ?` in the B-tree and reads only the 249 matching rows, about **0.7 ms**, which is **~25× faster**.
+
+The price is a little extra work on every insert or update and some space on disk. An index pays off for columns you filter or sort by. For a query that returns most of the table, the planner may correctly decide to scan anyway.
+
+(The same `EXPLAIN QUERY PLAN ...` can be typed into Database Inspector's query tab on `note_database`. The plan text is identical, because it comes from SQLite itself.)
