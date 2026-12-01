@@ -172,3 +172,16 @@ salom  ['Salom dunyo']
 - **Cyrillic:** SQLite's built-in `LIKE` only folds ASCII letters, so it is **case-sensitive** for Cyrillic. Android's framework SQLite is built with ICU, which replaces `LIKE` with a Unicode-aware version, so on this phone Cyrillic matched in every case. The result therefore depends on the SQLite build: the bundled driver (`BundledSQLiteDriver`), JVM tests and some OEM builds are ASCII-only.
 
 **What I would do:** I would not rely on it. Store a normalized search column (`title_search = title.lowercase(Locale.ROOT)`, filled in the repository or a converter) and search with `title_search LIKE '%' || :q || '%'` after lowercasing `q` in Kotlin. For bigger data, use an `@Fts4` table, whose `unicode61` tokenizer case-folds Cyrillic and is fast for full-text search.
+
+### Q7 (theory) - Which thread runs which DAO function
+
+| DAO function | Room runs it on | Call from main thread? | If you break the rule |
+|---|---|---|---|
+| `suspend fun getAll(): List<Note>` | Room's own background executor (the coroutine suspends, the query runs off the main thread) | **Yes**, from `viewModelScope.launch` or `lifecycleScope`. It is main-safe, so no `withContext(Dispatchers.IO)` is needed (slide 21). | Nothing to break. You only have to call it from a coroutine. |
+| `fun observeAll(): Flow<List<Note>>` | Room's query executor, **when the flow is collected** | **Yes**, calling it only builds a cold `Flow`. Collect it in the UI (`collectAsStateWithLifecycle`). | Nothing to break. |
+| `fun getAllBlocking(): List<Note>` | **The thread that calls it** | **No.** | `java.lang.IllegalStateException: Cannot access database on the main thread since it may potentially lock the UI for a long period of time.` (see Q8) |
+| `fun count(): LiveData<Int>` | Room's query executor; the value is posted to the main thread | **Yes**, observe it with a lifecycle owner. | Nothing to break. |
+
+**Why `Flow` and `LiveData` need no `suspend`:** calling the function does not touch the database. It returns an observable *description* of the query immediately. The work starts only when someone collects or observes it, and Room then runs the query on its own executor. A `suspend` function returns **one** result, while a `Flow` is a **stream** of results over time.
+
+**Why Room can notify after every write:** Room's `InvalidationTracker` installs SQLite triggers on the tables a query reads (`arrayOf("notes")` in the generated `createFlow(...)`; see Q2). Every `INSERT`, `UPDATE` or `DELETE` through Room marks the table as invalid. After the transaction, Room re-runs every active query that reads that table and emits the new list. Writes to *other* tables do not re-run the query (Q27, test 3).
