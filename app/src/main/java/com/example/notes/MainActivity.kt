@@ -14,8 +14,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.notes.data.DatabaseProvider
 import com.example.notes.data.Note
+import com.example.notes.ui.debug.DebugScreen
+import com.example.notes.ui.debug.DebugViewModel
 import com.example.notes.ui.theme.NotesTheme
 import kotlinx.coroutines.launch
 
@@ -36,6 +39,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }) { Text("Insert 3 notes") }
                         notes.forEach { Text("${it.id}. ${it.title} (${it.createdAt})") }
+                        DebugScreen(viewModel { DebugViewModel(dao) })
                     }
                 }
             }

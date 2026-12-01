@@ -185,3 +185,23 @@ salom  ['Salom dunyo']
 **Why `Flow` and `LiveData` need no `suspend`:** calling the function does not touch the database. It returns an observable *description* of the query immediately. The work starts only when someone collects or observes it, and Room then runs the query on its own executor. A `suspend` function returns **one** result, while a `Flow` is a **stream** of results over time.
 
 **Why Room can notify after every write:** Room's `InvalidationTracker` installs SQLite triggers on the tables a query reads (`arrayOf("notes")` in the generated `createFlow(...)`; see Q2). Every `INSERT`, `UPDATE` or `DELETE` through Room marks the table as invalid. After the transaction, Room re-runs every active query that reads that table and emits the new list. Writes to *other* tables do not re-run the query (Q27, test 3).
+
+### Q8 (hands-on) - Proving the main-thread rule
+
+`ui/debug/DebugScreen.kt` and `DebugViewModel.kt` add two buttons to the app:
+- **"Blocking query on main"** calls `dao.getAllBlocking()` directly from `onClick`. The exception is caught and shown on screen, so the demo does not kill the app.
+- **"Suspend query in viewModelScope"** runs `viewModelScope.launch { dao.getAll() }`.
+
+The same check without the UI is in `Q08MainThreadTest`, which runs both calls on the main thread with `runOnMainSync`. Device output:
+
+```
+Q08 strict db on main: java.lang.IllegalStateException: Cannot access database on the main thread since it
+    may potentially lock the UI for a long period of time.
+Q08 allowMainThreadQueries db on main: 1 rows on main
+```
+
+**Why `allowMainThreadQueries()` exists:** it is there for **tests** and quick prototypes. In-memory test databases are tiny, and the tests call the DAO directly on the test thread. The flag switches off Room's `assertNotMainThread()` check, and that is all it does.
+
+**Why it must never reach production:** the query still runs synchronously on the UI thread. On a real database (thousands of rows, a slow flash chip, another transaction holding the lock) the UI freezes. The result is dropped frames, then an ANR. The flag hides the bug instead of fixing it, so the database in `DatabaseProvider` is built **without** it.
+
+**The suspend version:** in `debugButtons()` (`Q08DebugButtonsUiTest`) the text says `launched on 'main', resumed on 'main'`. `viewModelScope` uses `Dispatchers.Main.immediate`, and the coroutine starts and finishes on the main thread. Only the SQL runs on Room's executor while the coroutine is suspended, so no `withContext(Dispatchers.IO)` is needed.

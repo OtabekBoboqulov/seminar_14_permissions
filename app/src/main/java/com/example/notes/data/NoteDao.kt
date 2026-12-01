@@ -31,6 +31,15 @@ interface NoteDao {
     @Query("SELECT * FROM notes")
     fun observeAll(): Flow<List<Note>>
 
+    // ---- Q7/Q8: the same query as suspend and as a blocking call ----
+
+    @Query("SELECT * FROM notes")
+    suspend fun getAll(): List<Note>
+
+    /** Blocking: runs on the calling thread. Crashes on the main thread. */
+    @Query("SELECT * FROM notes")
+    fun getAllBlocking(): List<Note>
+
     // ---- Q6: queries for the search box ----
 
     @Query("SELECT * FROM notes ORDER BY created_at DESC")
