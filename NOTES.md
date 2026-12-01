@@ -564,3 +564,26 @@ Q21 WITH index median: 679 µs
 The price is a little extra work on every insert or update and some space on disk. An index pays off for columns you filter or sort by. For a query that returns most of the table, the planner may correctly decide to scan anyway.
 
 (The same `EXPLAIN QUERY PLAN ...` can be typed into Database Inspector's query tab on `note_database`. The plan text is identical, because it comes from SQLite itself.)
+
+### Q22 (theory) - Why one renamed column crashes the user's app
+
+**How Room decides it needs a migration.** At compile time Room computes an **identity hash** from the whole schema: tables, columns, types, nullability, keys, indices and foreign keys. The hash goes into the generated `AppDatabase_Impl`. When the database file is opened, Room compares two things:
+1. **The version.** SQLite's `user_version` in the file is compared with `@Database(version = N)`. If the file is older, Room looks for a migration path from the old version to `N` (`Migration` objects plus auto-migrations). If there is no path, it throws `IllegalStateException: A migration from X to Y was required but not found`.
+2. **The identity hash** stored in `room_master_table`. If the version is the **same** but the hash differs, the schema changed without a version bump, and Room throws: *"Room cannot verify the data integrity. Looks like you've changed schema but forgot to update the version number."* This is the crash of the teammate who renamed one column (slide 26). After a migration runs, Room also **validates** the resulting tables against the expected schema and throws `Migration didn't properly handle ...` if they differ.
+
+**`exportSchema = true` and the schema JSON files.** With `room.schemaLocation` set, Room writes `schemas/<db class>/<version>.json` at every build. The file describes every table and index of that version, plus the identity hash. These files:
+- are the **history** of the schema, kept in git;
+- let `@AutoMigration` compute the difference between two versions;
+- let `MigrationTestHelper` **create a database at an old version** and validate a migration against the new one.
+
+Without them you cannot write auto-migrations or test migrations.
+
+**The three options when the schema changes** (always together with a version bump):
+
+| Option | What it does | Use it when |
+|---|---|---|
+| `Migration(from, to) { db.execSQL(...) }` | Your own SQL. It keeps user data. | Anything Room cannot infer: data transformations, splitting a column, table rebuilds (Q24, Q25). |
+| `@AutoMigration(from, to, spec = ...)` | Room generates the SQL from the two exported schemas. Renames and deletes need a spec (`@RenameColumn`, `@DeleteColumn`, ...) because they are ambiguous. | Added or removed columns and tables, renames with a spec (Q25). |
+| `fallbackToDestructiveMigration()` | If no migration path exists, Room **drops all tables and recreates them**. All user data is lost. | **Debug builds only.** |
+
+**Only `fallbackToDestructiveMigration()` is acceptable in a debug build only.** During development the data on your own emulator is throwaway, so wiping it saves time. In production it silently deletes every user's notes on the first update that lacks a migration. There is no crash and no error, just lost data, which is worse than a crash because nobody notices in time. The app should therefore enable it only behind `BuildConfig.DEBUG` (Q25).
