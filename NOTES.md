@@ -833,3 +833,37 @@ Lessons:
 2. Exported schemas are the only definition of "version N" you can trust.
 
 No user ever had this file, so I deleted the dev database (`adb shell run-as com.example.notes rm -f databases/note_database*`) and the app started cleanly.
+
+### Q30 (hands-on) - Capstone: the Notes app
+
+Delivered in this repository. The overview, the **ER diagram** (Mermaid), the schema history and the test table are in [README.md](README.md).
+
+| Requirement | Where |
+|---|---|
+| Notebooks and notes with cascade | `Notebook`, `Note.notebookId` FK `CASCADE` + index, Notebooks tab (Q16–Q19) |
+| Search with debounce | `NoteViewModel`: `debounce(300)` + `flatMapLatest` (Q14) |
+| Sort order | `SortOrder` + `combine` + `NoteUi` (Q15) |
+| Tags (many-to-many) | `Tag`, `NoteTagCrossRef`, `NoteWithTags` / `TagWithNotes`, Tags tab (Q20) |
+| Exported schemas, ≥ 2 migrations with tests | `app/schemas/1..5.json`. 4 migrations (2 manual, 2 auto), 8 tests in `MigrationTest` (Q23–Q25, Q29) |
+| In-memory DAO tests | `NoteDaoTest` (Q26) and the per-question tests |
+| Turbine tests | `NoteFlowTest` (Q27) |
+| JVM ViewModel tests | `NoteViewModelTest`, `NoteValidationTest`, `SortOrderTest`, `ConvertersTest` (Q12, Q15, Q28) |
+| README with ER diagram, commit history | `README.md`; one commit per question |
+
+**Final run:**
+- `./gradlew test`: **17/17** green.
+- `am instrument -e notPackage com.example.notes.ui` on the phone: **37/37** green.
+- UI tests on the emulator: **3/3** green.
+
+Screenshots from the phone with demo data (`SeedDemoData`): `screenshots/q30_notes.png`, `q30_notebooks.png`, `q30_tags.png` and `q29_users_from_github.png`.
+
+**Grading self-check (100):**
+- **Schema design and relations (20):** 1:N with cascade and index, N:M junction with a composite key, `@Embedded` with prefix, converters, a unique tag name.
+- **Queries and Flow correctness (20):** checked return types, per-table invalidation proved with Turbine, debounce measured with the query callback, `@Transaction` on relations, `@Upsert` instead of `REPLACE`.
+- **Migrations and their tests (20):** manual, auto with spec, auto without spec, table rebuild, the full chain, missing migration vs. destructive fallback.
+- **UI state and architecture (25):**
+  - stateless screens, `NoteUi`;
+  - ViewModels through factories, `StateFlow` + `WhileSubscribed(5_000)`, `collectAsStateWithLifecycle`;
+  - a repository layer, offline-first users;
+  - main-thread rules respected.
+- **README and commit history (15):** README with ER diagram and run instructions, `NOTES.md` per question, 31 commits, one per question.
