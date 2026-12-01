@@ -313,4 +313,25 @@ Q11 factory: instances after start + 2 rotations: 1
 
 **By hand:** `remember` lives in the composition, and the composition is destroyed with the Activity on rotation. Every rotation creates a new ViewModel, its state is lost, and the old one is never `onCleared()`, so its `viewModelScope` is never cancelled (a leak).
 
+(The `NoteViewModel created` line came from a `Log.i` in `init`. I removed it in Q12 because `android.util.Log` is not available in JVM unit tests. The `[mode] screen uses ...` line and the instance counter are still there.)
+
 **Factory:** `viewModel()` asks the Activity's `ViewModelStore`, which survives configuration changes. After rotation the same instance is returned, and the factory is only used the first time.
+
+### Q12 (hands-on) - `NoteScreen` and validation in the ViewModel
+
+- `ui/notes/NoteScreen.kt` is stateless. It has an input field, **Add**, a `LazyColumn(key = id)` with **Delete**, and an error line. It only gets `notes`, `error`, `onAdd` and `onDelete`.
+- `NoteViewModel.addNote(rawTitle): Boolean` trims the title and rejects blank titles and titles longer than `MAX_TITLE_LENGTH = 100`. It sets `error: StateFlow<String?>` and returns `true` only when the note was inserted, so the screen clears the field only then.
+- `app/src/test/.../FakeNoteDao.kt` implements the real `NoteDao` interface over a `MutableStateFlow<List<Note>>`, so every write re-emits, as in Room.
+- `MainDispatcherRule` calls `Dispatchers.setMain(StandardTestDispatcher())`.
+
+`NoteValidationTest` (JVM, `runTest`, no emulator):
+
+| Test | Checks |
+|---|---|
+| `blankTitlesAreRejected` | `""`, `"   "` and `"\t\n"` return `false`, the error is `Title must not be blank`, the table stays empty |
+| `titlesAreTrimmed` | `"   Buy milk  "` is stored as `"Buy milk"`, the error is cleared |
+| `maximumLengthIs100` | 100 chars OK, `"  " + 100 chars + "  "` OK (the length is checked after trimming), 101 chars rejected |
+
+**Two pitfalls I hit:**
+1. `android.util.Log` in the ViewModel's `init` → `RuntimeException: Method i in android.util.Log not mocked`. The ViewModel has to be pure Kotlin.
+2. `private val vm = NoteViewModel(dao)` as a field → `expected:<2> but was:<0>`. The field is created **before** the rule runs `setMain`, so `viewModelScope` was bound to the real (missing) Main dispatcher and the inserts never ran. Fixed with `by lazy`.

@@ -1,8 +1,6 @@
 package com.example.notes.ui.notes
 
 import android.util.Log
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -33,8 +31,12 @@ fun NoteRoute(
 private fun NoteList(vm: NoteViewModel, mode: String, modifier: Modifier) {
     Log.i("SEMINAR", "Q11 [$mode] screen uses NoteViewModel hashCode=${vm.hashCode()}")
     val notes by vm.notes.collectAsStateWithLifecycle()
-    Column(modifier) {
-        Text("ViewModel ($mode): ${vm.hashCode()}")
-        notes.forEach { Text("${it.id}. ${it.title}") }
-    }
+    val error by vm.error.collectAsStateWithLifecycle()
+    NoteScreen(
+        notes = notes,
+        error = error,
+        onAdd = vm::addNote,
+        onDelete = vm::deleteNote,
+        modifier = modifier,
+    )
 }
