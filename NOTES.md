@@ -230,3 +230,28 @@ Q09 updated_at column: null null
 ```
 
 **Why store the enum by name, not by ordinal:** the ordinal is the position in the `enum` declaration. If someone later adds `URGENT` before `HIGH`, or sorts the constants alphabetically, every stored number silently means a different priority. No crash, just wrong data. The name `"HIGH"` stays correct when constants are reordered or added. It is also readable in Database Inspector and in SQL (`WHERE priority = 'HIGH'`). If a constant is renamed or removed, `valueOf` fails loudly instead of returning the wrong value. The price is a few bytes per row.
+
+### Q10 (hands-on) - `@Embedded` and the prefix
+
+`data/Contact.kt`: `Contact(id, name, @Embedded homeAddress: Address, @Embedded workAddress: Address?, phones: List<String>)`.
+
+The build error with two un-prefixed `Address` objects:
+
+```
+e: [ksp] .../data/Contact.kt:16: Multiple properties have the same columnName: street. Property names: homeAddress > street, workAddress > street.
+e: [ksp] .../data/Contact.kt:11: Property has non-unique column name.
+e: [ksp] .../data/Contact.kt:16: Multiple properties have the same columnName: city. Property names: homeAddress > city, workAddress > city.
+e: [ksp] .../data/Contact.kt:16: [SQLITE_ERROR] SQL error or missing database (duplicate column name: street)
+```
+
+The fix is `@Embedded(prefix = "work_") val workAddress: Address?`. The columns on the device (`Q10EmbeddedTest`, `PRAGMA table_info(contacts)`; Database Inspector shows the same):
+
+```
+[id INTEGER, name TEXT, phones TEXT, street TEXT, city TEXT, work_street TEXT, work_city TEXT]
+```
+
+When all `work_*` columns are `NULL`, Room reads `workAddress` back as `null` (Laylo in the test).
+
+**Rule: `@Embedded` or a separate table?**
+- Use **`@Embedded`** for a small value object that belongs to exactly one row and always comes with it (1:1). Examples: an address, a geo point, a money amount. You get no join, and you can still query the columns (`WHERE work_city = 'Tashkent'`).
+- Use a **separate table** with a foreign key or `@Relation` when the data is 1:N or N:M, is shared between rows, has its own identity or lifecycle, or the number of items varies. Examples: several addresses per contact, tags (Q20), notes of a notebook (Q16).
