@@ -587,3 +587,27 @@ Without them you cannot write auto-migrations or test migrations.
 | `fallbackToDestructiveMigration()` | If no migration path exists, Room **drops all tables and recreates them**. All user data is lost. | **Debug builds only.** |
 
 **Only `fallbackToDestructiveMigration()` is acceptable in a debug build only.** During development the data on your own emulator is throwaway, so wiping it saves time. In production it silently deletes every user's notes on the first update that lacks a migration. There is no crash and no error, just lost data, which is worse than a crash because nobody notices in time. The app should therefore enable it only behind `BuildConfig.DEBUG` (Q25).
+
+### Q23 (hands-on) - Exported schemas, version 1 → 2
+
+`app/build.gradle.kts`:
+```kotlin
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+```
+`@Database(..., version = 1, exportSchema = true)` → build → `app/schemas/com.example.notes.data.AppDatabase/1.json`, committed on its own (`q23: export Room schema, schemas/1.json`).
+
+Then I added `@ColumnInfo(defaultValue = "NORMAL") val priority: Priority = Priority.NORMAL` to `Note`, bumped to `version = 2` and built → `2.json` (this commit).
+
+`diff -u 1.json 2.json`, every changed line:
+
+| Where | 1.json | 2.json |
+|---|---|---|
+| `database.version` | `1` | `2` |
+| `database.identityHash` | `c089139cf7c59aa0b4bce8123567df52` | `9cf0b83460e5c1cfc1cd9264de9ef00d` |
+| `notes.createSql` | `... \`updated_at\` INTEGER, FOREIGN KEY(...)` | `... \`updated_at\` INTEGER, \`priority\` TEXT NOT NULL DEFAULT 'NORMAL', FOREIGN KEY(...)` |
+| `notes.fields` | – | **new** `{ "fieldPath": "priority", "columnName": "priority", "affinity": "TEXT", "notNull": true, "defaultValue": "'NORMAL'" }` |
+| `setupQueries[1]` | `INSERT OR REPLACE INTO room_master_table ... VALUES(42, 'c089...df52')` | `... VALUES(42, '9cf0...f00d')` |
+
+Nothing else changed: the other tables, the indices and the foreign keys are identical. Note that I wrote `defaultValue = "NORMAL"` and Room quoted it as the SQL literal `'NORMAL'`. The identity hash is the value Room stores in `room_master_table` on the device and compares at startup (Q22).
+
+At this commit there is no migration yet, so an installed v1 database would fail to open with "A migration from 1 to 2 was required but not found". Q24 adds it.

@@ -32,6 +32,9 @@ data class Note(
     // Q9: stored through Converters (Instant <-> Long)
     @ColumnInfo(name = "updated_at")
     val updatedAt: Instant? = null,
+    // Q23/Q24 (version 2): stored by name through Converters, existing rows get 'NORMAL'
+    @ColumnInfo(defaultValue = "NORMAL")
+    val priority: Priority = Priority.NORMAL,
 ) {
     // UI-only flag, not a column. It is declared in the body because Room needs a
     // constructor whose parameters all map to columns.
