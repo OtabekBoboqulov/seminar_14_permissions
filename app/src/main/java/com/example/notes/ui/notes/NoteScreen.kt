@@ -26,6 +26,8 @@ import com.example.notes.data.Note
 @Composable
 fun NoteScreen(
     notes: List<Note>,
+    query: String,
+    onQueryChange: (String) -> Unit,
     error: String?,
     onAdd: (String) -> Boolean,
     onDelete: (Note) -> Unit,
@@ -33,6 +35,13 @@ fun NoteScreen(
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     Column(modifier.padding(16.dp)) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            label = { Text("Search") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = text,

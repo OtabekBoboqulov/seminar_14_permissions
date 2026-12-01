@@ -355,3 +355,38 @@ Q11 factory: instances after start + 2 rotations: 1
 **`collectAsState()` vs `collectAsStateWithLifecycle()`:**
 - `collectAsState()` collects as long as the composable is in the composition. That includes when the app is in the background (STOPPED), so the flow stays active and `WhileSubscribed` never sees zero subscribers.
 - `collectAsStateWithLifecycle()` (from `lifecycle-runtime-compose`) collects only while the lifecycle is at least `STARTED`. It stops at `onStop` and restarts at `onStart`. This is what lets the 5 s timeout actually stop the Room query in the background.
+
+### Q14 (hands-on) - Search with `debounce`, and proof from `setQueryCallback`
+
+`NoteViewModel`:
+
+```kotlin
+private val _query = MutableStateFlow("")
+val notes = _query
+    .debounce(searchDebounceMs)                     // 300 ms by default
+    .flatMapLatest { q -> if (q.isBlank()) dao.observeNewestFirst() else dao.search(q.trim()) }
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+```
+
+`flatMapLatest` cancels the Room flow of the previous query as soon as a new query arrives. `NoteScreen` got a **Search** field that calls `vm.onQueryChange`.
+
+`DatabaseProvider` installs `setQueryCallback` in **debug builds only** (`BuildConfig.DEBUG`). It logs every statement with tag `RoomSQL`, so `adb logcat -s RoomSQL` shows what Room runs while you use the app.
+
+To count the statements without hand typing, `Q14DebounceTest` (device) types `salomat` into the ViewModel one character every 80 ms, which is fast typing. A query callback on the test database records every `LIKE` statement:
+
+```
+Q14 typed 'salomat' (7 keystrokes, 80 ms apart)
+Q14 WITHOUT debounce: 7 LIKE queries
+  SELECT * FROM notes WHERE title LIKE '%' || ? || '%' ORDER BY created_at DESC  args=[s]
+  ...                                                                            args=[sa]
+  ...                                                                            args=[sal]
+  ...                                                                            args=[salo]
+  ...                                                                            args=[salom]
+  ...                                                                            args=[saloma]
+  ...                                                                            args=[salomat]
+Q14 WITH debounce(300): 1 LIKE queries
+  SELECT * FROM notes WHERE title LIKE '%' || ? || '%' ORDER BY created_at DESC  args=[salomat]
+Q14 results (both): [Salomat bo'ling]
+```
+
+**Result:** without `debounce`, 7 keystrokes made **7 queries**, one per character, and 6 of them were thrown away. With `debounce(300)`, only **1 query** ran, for the final word. The result on screen is the same.

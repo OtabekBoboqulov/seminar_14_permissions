@@ -1,7 +1,10 @@
 package com.example.notes.data
 
 import android.content.Context
+import android.util.Log
 import androidx.room.Room
+import com.example.notes.BuildConfig
+import java.util.concurrent.Executors
 
 /** One database instance for the whole app (slide 14). */
 object DatabaseProvider {
@@ -10,10 +13,22 @@ object DatabaseProvider {
 
     fun getDatabase(context: Context): AppDatabase =
         INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(
-                context.applicationContext,
-                AppDatabase::class.java,
-                "note_database",
-            ).build().also { INSTANCE = it }
+            INSTANCE ?: build(context).also { INSTANCE = it }
         }
+
+    private fun build(context: Context): AppDatabase {
+        val builder = Room.databaseBuilder(
+            context.applicationContext,
+            AppDatabase::class.java,
+            "note_database",
+        )
+        if (BuildConfig.DEBUG) {
+            // Q14: log every SQL statement Room executes, with its bound arguments (debug only)
+            builder.setQueryCallback(
+                { sql, args -> Log.d("RoomSQL", "$sql  args=$args") },
+                Executors.newSingleThreadExecutor(),
+            )
+        }
+        return builder.build()
+    }
 }

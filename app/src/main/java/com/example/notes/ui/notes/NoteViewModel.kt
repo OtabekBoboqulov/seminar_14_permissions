@@ -9,21 +9,40 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.notes.data.DatabaseProvider
 import com.example.notes.data.Note
 import com.example.notes.data.NoteDao
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
 
-class NoteViewModel(private val dao: NoteDao) : ViewModel() {
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+class NoteViewModel(
+    private val dao: NoteDao,
+    /** Q14: how long the search box must be quiet before Room is queried. */
+    searchDebounceMs: Long = SEARCH_DEBOUNCE_MS,
+) : ViewModel() {
 
     init {
         // Q11 debug counter. No android.util.Log here: the ViewModel must run in JVM tests (Q12).
         instancesCreated.incrementAndGet()
     }
 
-    val notes: StateFlow<List<Note>> = dao.observeAll()
+    private val _query = MutableStateFlow("")
+    val query: StateFlow<String> = _query
+
+    fun onQueryChange(text: String) {
+        _query.value = text
+    }
+
+    /** Q14: query -> debounce -> flatMapLatest (cancels the previous search) -> stateIn. */
+    val notes: StateFlow<List<Note>> = _query
+        .debounce(searchDebounceMs)
+        .flatMapLatest { q -> if (q.isBlank()) dao.observeNewestFirst() else dao.search(q.trim()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _error = MutableStateFlow<String?>(null)
@@ -53,6 +72,7 @@ class NoteViewModel(private val dao: NoteDao) : ViewModel() {
 
     companion object {
         const val MAX_TITLE_LENGTH = 100
+        const val SEARCH_DEBOUNCE_MS = 300L
 
         /** Debug counter for Q11: how many instances the screen caused. */
         val instancesCreated = AtomicInteger(0)

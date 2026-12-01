@@ -32,8 +32,11 @@ private fun NoteList(vm: NoteViewModel, mode: String, modifier: Modifier) {
     Log.i("SEMINAR", "Q11 [$mode] screen uses NoteViewModel hashCode=${vm.hashCode()}")
     val notes by vm.notes.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
+    val query by vm.query.collectAsStateWithLifecycle()
     NoteScreen(
         notes = notes,
+        query = query,
+        onQueryChange = vm::onQueryChange,
         error = error,
         onAdd = vm::addNote,
         onDelete = vm::deleteNote,
