@@ -514,3 +514,28 @@ UPDATE `notebooks` SET `id` = ?,`name` = ? WHERE `id` = ?                       
 **Why REPLACE lost data:** SQLite's `OR REPLACE` resolves a primary-key conflict by **deleting** the existing row and then inserting a new one. With `recursive_triggers` off, that internal delete still performs foreign-key actions, so `ON DELETE CASCADE` deleted all 3 notes of the "old" notebook. The row comes back with the same id, but its children are gone, and nobody asked for a delete.
 
 **Why `@Upsert` did not:** it first tries a plain `INSERT`. On a unique or primary-key conflict it catches the error and runs an `UPDATE` of the existing row. The row is never deleted, so no cascade fires and the notes keep their `notebookId`. It returns `-1` when it updated instead of inserting. **Rule:** use `@Upsert` to "insert or update". `REPLACE` is only safe for rows that nothing references.
+
+### Q20 (hands-on) - Many-to-many tags
+
+`data/Tag.kt`:
+- **`Tag(tagId, name)`**, with a unique index on `name`.
+- **`NoteTagCrossRef(noteId, tagId)`**, table `note_tag`:
+  - Composite primary key `["noteId", "tagId"]`, so the same pair cannot be stored twice.
+  - `Index("tagId")`. `noteId` is already the first column of the primary-key index, so it needs no index of its own.
+  - Two foreign keys with `CASCADE`.
+- **`NoteWithTags`** and **`TagWithNotes`** use `@Relation(associateBy = Junction(NoteTagCrossRef::class, ...))`.
+- **`TagDao`** has `addTag` with `IGNORE` (tagging twice is not an error), `removeTag`, and `@Transaction` queries in both directions, as `Flow` and as single lookups.
+
+Debug UI: the **Tags** tab (`ui/tags/TagsDebugScreen.kt`). Its **Seed 2 notes + 3 tags** button inserts the combinations inside one `withTransaction`, and the screen lists *tags of each note* and *notes of each tag*.
+
+`Q20ManyToManyTest` (device):
+```
+Q20 note -> tags: Exam plan -> [work, urgent]
+Q20 note -> tags: Shopping -> [urgent, home]
+Q20 tag -> notes: home -> [Shopping]
+Q20 tag -> notes: urgent -> [Exam plan, Shopping]
+Q20 tag -> notes: work -> [Exam plan]
+Q20 after deleting 'Shopping': [home=0, urgent=1, work=1]     <- only junction rows cascaded, tags remain
+Q20 note_tag index: index_note_tag_tagId
+Q20 note_tag index: sqlite_autoindex_note_tag_1               <- the composite primary key (noteId, tagId)
+```
