@@ -741,3 +741,26 @@ upsertInsertsThenUpdates, orderingNewestFirst, insertAndRead, delete, update,
 everyTestStartsWithAnEmptyDatabase, searchWithParameter
 OK (7 tests)
 ```
+
+### Q27 (hands-on) - Flow re-emission with Turbine
+
+`NoteFlowTest` (device, `app.cash.turbine:turbine:1.2.1`):
+
+| Test | What happens |
+|---|---|
+| 1 `emitsEmptyListThenTheInsertedNote` | `awaitItem()` == `[]`, insert, `awaitItem()` == `["Buy milk"]` |
+| 2 `updatingANoteEmitsANewList` | `["Draft"]`, `update(...)`, `["Final"]` |
+| 3 `writingToAnotherTableDoesNotEmit` | current rows, `tagDao().insert(Tag("urgent"))`, a real 500 ms pause, then **`expectNoEvents()`** passes. Control: a write to `notes` emits right away. |
+| 3b `customInvalidateFlowEmitsForUnrelatedWrites` | the same tag write against a hand-made flow **does** emit |
+
+```
+Q27 Room flow after a write to tags: no emission
+Q27 custom invalidate flow after a write to tags: emitted again: [Note]
+OK (4 tests)
+```
+
+The pause in test 3 has to be real time (`withContext(Dispatchers.Default) { delay(500) }`). Room's invalidation runs on its own executor, and `runTest` would skip a virtual `delay` instantly, so `expectNoEvents()` could pass for the wrong reason.
+
+**Why test 3 behaves differently with a custom `invalidate` approach.** The classic hand-written alternative is one `MutableSharedFlow<Unit>` "something changed" signal that every write method fires, with `invalidations.onStart { emit(Unit) }.map { dao.getAll() }` as the query flow (test 3b). Such a signal does not know **which table** changed. A write to `tags` fires it, and the notes query re-runs and emits an identical list. With that approach, test 3 fails at `expectNoEvents()`. It also misses writes that bypass the repository, such as raw SQL or another DAO.
+
+Room's `InvalidationTracker` is **per table**. Its triggers record which tables were written, and only queries that read those tables (`createFlow(db, false, arrayOf("notes"))`, Q2) re-run. So unrelated writes cost nothing, and any write to `notes`, from any DAO, is noticed.
