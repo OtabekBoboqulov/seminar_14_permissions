@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.Ignore
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import java.time.Instant
 
 @Entity(
     tableName = "notes",
@@ -17,6 +18,9 @@ data class Note(
     @ColumnInfo(name = "created_at")
     val createdAt: Long = System.currentTimeMillis(),
     val pinned: Boolean = false,
+    // Q9: stored through Converters (Instant <-> Long)
+    @ColumnInfo(name = "updated_at")
+    val updatedAt: Instant? = null,
 ) {
     // UI-only flag, not a column. It is declared in the body because Room needs a
     // constructor whose parameters all map to columns.

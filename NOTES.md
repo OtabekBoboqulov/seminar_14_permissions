@@ -205,3 +205,28 @@ Q08 allowMainThreadQueries db on main: 1 rows on main
 **Why it must never reach production:** the query still runs synchronously on the UI thread. On a real database (thousands of rows, a slow flash chip, another transaction holding the lock) the UI freezes. The result is dropped frames, then an ANR. The flag hides the bug instead of fixing it, so the database in `DatabaseProvider` is built **without** it.
 
 **The suspend version:** in `debugButtons()` (`Q08DebugButtonsUiTest`) the text says `launched on 'main', resumed on 'main'`. `viewModelScope` uses `Dispatchers.Main.immediate`, and the coroutine starts and finishes on the main thread. Only the SQL runs on Room's executor while the coroutine is suspended, so no `withContext(Dispatchers.IO)` is needed.
+
+### Q9 (hands-on) - Type converters
+
+`data/Converters.kt` is registered with `@TypeConverters(Converters::class)` on `AppDatabase`:
+- `Instant?` ↔ `Long?`, used by `Note.updatedAt` (column `updated_at`).
+- `List<String>` ↔ JSON `String`, using `kotlinx.serialization` (`Json.encodeToString` / `decodeFromString`).
+- `Priority` (`LOW`, `NORMAL`, `HIGH`) ↔ `String`, using `name` / `valueOf`.
+
+Round trips (`ConvertersTest`, JVM, `./gradlew test`) are all green:
+
+```
+emptyTagList   stored column: []                        -> []
+tagWithComma   stored column: ["work, urgent","home"]   -> [work, urgent, home]   (2 elements)
+tagWithQuote   stored column: ["say \"hi\"","it's"]     -> [say "hi", it's]
+nullInstant    null -> null -> null
+lecture's comma-joining: 'work, urgent' read back as [work,  urgent]   <- one tag became two
+```
+
+On the device (`Q09ConvertersDbTest`), the column really holds a number, or `NULL`:
+```
+Q09 updated_at column: integer 1796116845593
+Q09 updated_at column: null null
+```
+
+**Why store the enum by name, not by ordinal:** the ordinal is the position in the `enum` declaration. If someone later adds `URGENT` before `HIGH`, or sorts the constants alphabetically, every stored number silently means a different priority. No crash, just wrong data. The name `"HIGH"` stays correct when constants are reordered or added. It is also readable in Database Inspector and in SQL (`WHERE priority = 'HIGH'`). If a constant is renamed or removed, `valueOf` fails loudly instead of returning the wrong value. The price is a few bytes per row.
