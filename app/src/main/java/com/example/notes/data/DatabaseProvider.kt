@@ -21,7 +21,7 @@ object DatabaseProvider {
             context.applicationContext,
             AppDatabase::class.java,
             "note_database",
-        )
+        ).addMigrations(*ALL_MIGRATIONS)
         if (BuildConfig.DEBUG) {
             // Q14: log every SQL statement Room executes, with its bound arguments (debug only)
             builder.setQueryCallback(

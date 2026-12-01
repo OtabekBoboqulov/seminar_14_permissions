@@ -611,3 +611,45 @@ Then I added `@ColumnInfo(defaultValue = "NORMAL") val priority: Priority = Prio
 Nothing else changed: the other tables, the indices and the foreign keys are identical. Note that I wrote `defaultValue = "NORMAL"` and Room quoted it as the SQL literal `'NORMAL'`. The identity hash is the value Room stores in `room_master_table` on the device and compares at startup (Q22).
 
 At this commit there is no migration yet, so an installed v1 database would fail to open with "A migration from 1 to 2 was required but not found". Q24 adds it.
+
+### Q24 (hands-on) - `MIGRATION_1_2` and its test
+
+`data/Migrations.kt`:
+```kotlin
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE notes ADD COLUMN priority TEXT NOT NULL DEFAULT 'NORMAL'")
+    }
+}
+```
+It is registered in `DatabaseProvider` with `.addMigrations(*ALL_MIGRATIONS)`.
+
+**Test setup:**
+- `app/build.gradle.kts` adds `androidTestImplementation(libs.room.testing)` and `sourceSets { getByName("androidTest").assets.srcDir("$projectDir/schemas") }`, so the test can read `1.json` and `2.json`.
+- `MigrationTest.migrate1To2_keepsRowsAndFillsDefault` (device):
+  1. `helper.createDatabase(testDb, 1)` creates a real v1 file from `1.json`.
+  2. It inserts two rows with raw SQL, because the v1 entity classes do not exist any more.
+  3. `helper.runMigrationsAndValidate(testDb, 2, true, MIGRATION_1_2)` runs the migration and compares **every** table with `2.json`.
+  4. It asserts both rows are there with `priority = 'NORMAL'`.
+
+```
+Q24 rows after 1->2: [1 Buy milk NORMAL, 2 Read lecture NORMAL]
+OK (1 test)
+```
+
+**Breaking the SQL on purpose.**
+
+(a) I forgot `NOT NULL`: `ALTER TABLE notes ADD COLUMN priority TEXT DEFAULT 'NORMAL'`. SQLite ran it without complaint, the rows were even there, but the validation failed:
+```
+java.lang.IllegalStateException: Migration didn't properly handle:  notes
+Expected:
+TableInfo { name = 'notes', columns = { ...
+        Column { name = 'priority', type = 'TEXT', affinity = '2', notNull = 'true',  primaryKeyPosition = '0', defaultValue = ''NORMAL'' },
+Found:
+TableInfo { name = 'notes', columns = { ...
+        Column { name = 'priority', type = 'TEXT', affinity = '2', notNull = 'false', primaryKeyPosition = '0', defaultValue = ''NORMAL'' },
+```
+
+(b) A typo in the column name (`priorty`) produced the same `Migration didn't properly handle: notes`. *Expected* has `priority`, while *Found* has `priorty` and no `priority`.
+
+Without this test, either version would ship. On a user's phone, Room runs the same validation when it opens the database after the migration, so the app would **crash on the first start after the update**. Compare *Expected* with *Found* column by column to see which part of the SQL is wrong.
