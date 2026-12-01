@@ -1,5 +1,6 @@
 package com.example.notes.ui.notes
 
+import com.example.notes.data.NoteRepository
 import com.example.notes.FakeNoteDao
 import com.example.notes.MainDispatcherRule
 import com.example.notes.data.Note
@@ -24,7 +25,7 @@ class SortOrderTest {
         Note(id = 5, title = "date", body = "x".repeat(60), createdAt = 5_000, pinned = true),
     )
     private val dao = FakeNoteDao(five)
-    private val vm by lazy { NoteViewModel(dao, searchDebounceMs = 0, zone = ZoneOffset.UTC) }
+    private val vm by lazy { NoteViewModel(NoteRepository(dao), searchDebounceMs = 0, zone = ZoneOffset.UTC) }
 
     private fun kotlinx.coroutines.test.TestScope.idsFor(order: SortOrder): List<Long> {
         vm.onSortOrderChange(order)

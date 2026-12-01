@@ -9,12 +9,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.notes.data.DatabaseProvider
+import com.example.notes.data.NoteRepository
 
 /** Q11, the WRONG way: the ViewModel is a plain object remembered by the composition. */
 @Composable
 fun NoteRouteByHand(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val vm = remember { NoteViewModel(DatabaseProvider.getDatabase(context).noteDao()) }
+    val vm = remember { NoteViewModel(NoteRepository(DatabaseProvider.getDatabase(context).noteDao())) }
     NoteList(vm, "by hand", modifier)
 }
 

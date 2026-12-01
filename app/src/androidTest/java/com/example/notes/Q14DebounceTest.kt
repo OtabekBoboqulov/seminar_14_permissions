@@ -1,5 +1,6 @@
 package com.example.notes
 
+import com.example.notes.data.NoteRepository
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -32,7 +33,7 @@ class Q14DebounceTest {
             .build()
         db.noteDao().insertAll(listOf(Note(title = "Salom dunyo"), Note(title = "Salomat bo'ling"), Note(title = "Xayr")))
 
-        val vm = NoteViewModel(db.noteDao(), searchDebounceMs = debounceMs)
+        val vm = NoteViewModel(NoteRepository(db.noteDao()), searchDebounceMs = debounceMs)
         val ui = CoroutineScope(Dispatchers.Main)
         ui.launch { vm.notes.collect { } } // the screen is subscribed
         for (i in 1..word.length) {

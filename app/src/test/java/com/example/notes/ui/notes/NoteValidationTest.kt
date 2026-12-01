@@ -1,5 +1,6 @@
 package com.example.notes.ui.notes
 
+import com.example.notes.data.NoteRepository
 import com.example.notes.FakeNoteDao
 import com.example.notes.MainDispatcherRule
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -17,7 +18,7 @@ class NoteValidationTest {
 
     private val dao = FakeNoteDao()
     // lazy: must be created after the rule has called Dispatchers.setMain
-    private val vm by lazy { NoteViewModel(dao) }
+    private val vm by lazy { NoteViewModel(NoteRepository(dao)) }
 
     @Test
     fun blankTitlesAreRejected() = runTest(main.dispatcher) {

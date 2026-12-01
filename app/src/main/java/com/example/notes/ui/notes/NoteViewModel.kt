@@ -7,8 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.notes.data.DatabaseProvider
-import com.example.notes.data.Note
-import com.example.notes.data.NoteDao
+import com.example.notes.data.NoteRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,7 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class NoteViewModel(
-    private val dao: NoteDao,
+    private val repository: NoteRepository,
     /** Q14: how long the search box must be quiet before Room is queried. */
     searchDebounceMs: Long = SEARCH_DEBOUNCE_MS,
     private val zone: ZoneId = ZoneId.systemDefault(),
@@ -52,7 +51,7 @@ class NoteViewModel(
     /** Q14: query -> debounce -> flatMapLatest (cancels the previous search). */
     private val matchingNotes = _query
         .debounce(searchDebounceMs)
-        .flatMapLatest { q -> if (q.isBlank()) dao.observeAll() else dao.search(q.trim()) }
+        .flatMapLatest { q -> repository.observeNotes(q) }
 
     /** Q15: rows from Room + the chosen order -> UI models. */
     val notes: StateFlow<List<NoteUi>> =
@@ -76,12 +75,12 @@ class NoteViewModel(
         }
         _error.value = problem
         if (problem != null) return false
-        viewModelScope.launch { dao.insert(Note(title = title)) }
+        viewModelScope.launch { repository.add(title) }
         return true
     }
 
     fun deleteNote(id: Long) {
-        viewModelScope.launch { dao.deleteById(id) }
+        viewModelScope.launch { repository.delete(id) }
     }
 
     companion object {
@@ -95,7 +94,7 @@ class NoteViewModel(
         val Factory = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as Application
-                NoteViewModel(DatabaseProvider.getDatabase(app).noteDao())
+                NoteViewModel(NoteRepository(DatabaseProvider.getDatabase(app).noteDao()))
             }
         }
     }

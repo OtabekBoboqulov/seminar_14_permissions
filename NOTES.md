@@ -764,3 +764,26 @@ The pause in test 3 has to be real time (`withContext(Dispatchers.Default) { del
 **Why test 3 behaves differently with a custom `invalidate` approach.** The classic hand-written alternative is one `MutableSharedFlow<Unit>` "something changed" signal that every write method fires, with `invalidations.onStart { emit(Unit) }.map { dao.getAll() }` as the query flow (test 3b). Such a signal does not know **which table** changed. A write to `tags` fires it, and the notes query re-runs and emits an identical list. With that approach, test 3 fails at `expectNoEvents()`. It also misses writes that bypass the repository, such as raw SQL or another DAO.
 
 Room's `InvalidationTracker` is **per table**. Its triggers record which tables were written, and only queries that read those tables (`createFlow(db, false, arrayOf("notes"))`, Q2) re-run. So unrelated writes cost nothing, and any write to `notes`, from any DAO, is noticed.
+
+### Q28 (hands-on) - Repository + ViewModel tests on the JVM
+
+- `data/NoteRepository.kt` wraps `NoteDao`: `observeNotes(query)` (all notes, or `search` when the query is not blank), `add(title, body, notebookId)`, `delete(id): Boolean` and `count()`.
+- `NoteViewModel(repository: NoteRepository, ...)` no longer imports anything from Room, and its factory builds `NoteRepository(db.noteDao())`.
+- JVM tests use `NoteRepository(FakeNoteDao())`: the **real** repository over the fake DAO.
+
+`app/src/test/.../ui/notes/NoteViewModelTest.kt` calls `Dispatchers.setMain(StandardTestDispatcher())` in `@Before`, before the ViewModel is created, and `resetMain()` in `@After`. A `backgroundScope` collector stands in for the screen, which `WhileSubscribed` needs:
+
+| Test | Checks |
+|---|---|
+| `loading_startsEmptyThenShowsStoredNotes` | `emptyList()` first (the `stateIn` initial value), then `[New note, Old note]` |
+| `adding_insertsAndTheListUpdates` | `addNote("  Third  ")` → 3 rows, `Third` in the list |
+| `deleting_removesFromTheList` | `deleteNote(1)` → only `New note` left |
+| `validation_rejectsBlankAndTooLong_acceptsTrimmed` | the three rules from Section 3 |
+| `search_isDebounced_andFilters` | after 299 ms of virtual time the list is unchanged. After 300 ms it is filtered to `New note`. |
+
+The whole JVM suite runs with `./gradlew test` (no emulator, no phone):
+```
+BUILD SUCCESSFUL
+ConvertersTest 7/7 · NoteValidationTest 3/3 · SortOrderTest 2/2 · NoteViewModelTest 5/5
+```
+`StandardTestDispatcher` does not run coroutines until the test lets it (`advanceUntilIdle()`, `advanceTimeBy()`). That makes the debounce test deterministic, with no real waiting.
