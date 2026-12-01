@@ -243,6 +243,8 @@ Q09 updated_at column: integer 1796116845593
 Q09 updated_at column: null null
 ```
 
+(`updated_at` was removed again in schema v4 (Q25), and `Q09ConvertersDbTest` was deleted with it. The `Instant` converter is still covered by the JVM `ConvertersTest`.)
+
 **Why store the enum by name, not by ordinal:** the ordinal is the position in the `enum` declaration. If someone later adds `URGENT` before `HIGH`, or sorts the constants alphabetically, every stored number silently means a different priority. No crash, just wrong data. The name `"HIGH"` stays correct when constants are reordered or added. It is also readable in Database Inspector and in SQL (`WHERE priority = 'HIGH'`). If a constant is renamed or removed, `valueOf` fails loudly instead of returning the wrong value. The price is a few bytes per row.
 
 ### Q10 (hands-on) - `@Embedded` and the prefix
@@ -653,3 +655,61 @@ TableInfo { name = 'notes', columns = { ...
 (b) A typo in the column name (`priorty`) produced the same `Migration didn't properly handle: notes`. *Expected* has `priority`, while *Found* has `priorty` and no `priority`.
 
 Without this test, either version would ship. On a user's phone, Room runs the same validation when it opens the database after the migration, so the app would **crash on the first start after the update**. Compare *Expected* with *Found* column by column to see which part of the SQL is wrong.
+
+### Q25 (hands-on) - A rename by `@AutoMigration`, a column removal by table rebuild
+
+**Version 3: rename `body` → `content`** (`AppDatabase`):
+```kotlin
+@Database(..., version = 4, autoMigrations = [AutoMigration(from = 2, to = 3, spec = AppDatabase.RenameBodyToContent::class)])
+...
+@RenameColumn(tableName = "notes", fromColumnName = "body", toColumnName = "content")
+class RenameBodyToContent : AutoMigrationSpec
+```
+The entity keeps the Kotlin name `body` and only changes `@ColumnInfo(name = "content")`.
+
+Without the spec, Room cannot know whether `body` was renamed or dropped and a new `content` column added. Those two have very different results for the data.
+
+The generated `AppDatabase_AutoMigration_2_3_Impl` does **not** use `ALTER TABLE ... RENAME COLUMN`. It rebuilds the table:
+```
+CREATE TABLE IF NOT EXISTS `_new_notes` (... `content` TEXT NOT NULL ...)
+INSERT INTO `_new_notes` (`id`,`title`,`content`,...) SELECT `id`,`title`,`body`,... FROM `notes`
+DROP TABLE `notes`
+ALTER TABLE `_new_notes` RENAME TO `notes`
+CREATE INDEX IF NOT EXISTS `index_notes_created_at` ...; CREATE INDEX IF NOT EXISTS `index_notes_notebookId` ...
+foreignKeyCheck(connection, "notes")
+```
+
+**Version 4: remove `updated_at`.** `MIGRATION_3_4` in `data/Migrations.kt` follows the same recipe by hand:
+1. Create `notes_new` (the `CREATE` statement is copied from `4.json`).
+2. Copy the remaining columns.
+3. Drop `notes`.
+4. Rename `notes_new` to `notes`.
+5. Recreate both indices.
+
+`DROP COLUMN` only exists from SQLite 3.35 (Android 14+) and refuses indexed or foreign-key columns, so a rebuild is the portable way.
+
+Is the rebuild dangerous for `note_tag`, which references `notes` with `CASCADE`? `DROP TABLE notes` would cascade-delete every tag link **if** foreign keys were enforced. I logged it inside the migration: `Q25 PRAGMA foreign_keys during MIGRATION_3_4 = 0`. Room keeps enforcement off while migrating and switches it on when the database is opened. After the rebuild, the test checks `PRAGMA foreign_key_check`, as the generated auto-migration does.
+
+**`MigrationTest` (device, 7 tests, all green):**
+```
+Q24 rows after 1->2: [1 Buy milk NORMAL, 2 Read lecture NORMAL]
+Q25 2->3 notes: [1 Report draft text, 2 Groceries milk, eggs]                 (validated against 3.json)
+Q25 2->3 note_tag rows (must survive the rebuild): [1 1, 2 1]
+Q25 3->4 columns: [id, title, content, created_at, pinned, notebookId, priority]   (validated against 4.json)
+Q25 3->4 notes: [1 Report draft text 1 1 HIGH, 2 Groceries milk, eggs 0 null NORMAL]
+Q25 1->4 notes: [1 From v1 old body NORMAL]                                    (oldest version all the way up)
+```
+
+**A device with version-2 data gets the version-4 app:**
+```
+WITHOUT migrations:
+  java.lang.IllegalStateException: A migration from 2 to 4 was required but not found. Please provide the necessary
+  Migration path via RoomDatabase.Builder.addMigration(...) or allow for destructive migrations via one of the
+  RoomDatabase.Builder.fallbackToDestructiveMigration* functions.        -> the app crashes on every start
+with fallbackToDestructiveMigration(dropAllTables = true):
+  notes: 0                                                               -> opens, but every note is gone
+with addMigrations(*ALL_MIGRATIONS):
+  notes: [Report, Groceries]                                             -> the only acceptable result
+```
+
+The app uses `addMigrations(MIGRATION_1_2, MIGRATION_3_4)` (2→3 is the auto-migration). `DatabaseProvider` adds `fallbackToDestructiveMigration(dropAllTables = true)` **only when `BuildConfig.DEBUG`**, so a forgotten migration costs a developer their test data, never a user theirs.

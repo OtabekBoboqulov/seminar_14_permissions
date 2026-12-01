@@ -23,6 +23,9 @@ object DatabaseProvider {
             "note_database",
         ).addMigrations(*ALL_MIGRATIONS)
         if (BuildConfig.DEBUG) {
+            // Q25: DEBUG ONLY. If a migration is missing, wipe and recreate instead of crashing.
+            // Never in release: it silently deletes every user's notes.
+            builder.fallbackToDestructiveMigration(dropAllTables = true)
             // Q14: log every SQL statement Room executes, with its bound arguments (debug only)
             builder.setQueryCallback(
                 { sql, args -> Log.d("RoomSQL", "$sql  args=$args") },
