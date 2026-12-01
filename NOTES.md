@@ -139,3 +139,36 @@ e: [ksp] .../data/Note.kt:20: Cannot figure out how to save this property into d
 e: [ksp] .../data/Note.kt:20: Cannot figure out how to read this property from a statement.
 ```
 → `You can consider adding a type converter for it` is the fix. Add a `@TypeConverter` pair (`Instant` ↔ `Long`), as in Q9.
+
+## Section 2 - Queries, Threads & Type Converters
+
+### Q6 (hands-on) - Search queries, Latin vs Cyrillic `LIKE`
+
+New DAO functions: `observeNewestFirst()` (`ORDER BY created_at DESC`), `getById(id): Note?`, `search(q)` (`title LIKE '%' || :q || '%'`), `count()` (`COUNT(*)`) and `createdAfter(timestamp)`.
+`Q06QueriesTest` on the device (Android 11):
+
+```
+Q06 newest first: [Xayr, привет ещё раз, Привет мир, Salom dunyo]
+Q06 createdAfter(2000): [привет ещё раз, Xayr]
+Q06 search('Salom'):  [Salom dunyo]
+Q06 search('salom'):  [Salom dunyo]
+Q06 search('SALOM'):  [Salom dunyo]
+Q06 search('Привет'): [привет ещё раз, Привет мир]
+Q06 search('привет'): [привет ещё раз, Привет мир]
+Q06 search('ПРИВЕТ'): [привет ещё раз, Привет мир]
+```
+
+The same `LIKE` in stock SQLite 3.46 (Python on the host, no ICU):
+
+```
+salom  ['Salom dunyo']
+Привет ['Привет мир']          <- only the exact case
+привет ['привет ещё раз']
+ПРИВЕТ []
+```
+
+**Result:**
+- **Latin:** `LIKE` is case-insensitive everywhere.
+- **Cyrillic:** SQLite's built-in `LIKE` only folds ASCII letters, so it is **case-sensitive** for Cyrillic. Android's framework SQLite is built with ICU, which replaces `LIKE` with a Unicode-aware version, so on this phone Cyrillic matched in every case. The result therefore depends on the SQLite build: the bundled driver (`BundledSQLiteDriver`), JVM tests and some OEM builds are ASCII-only.
+
+**What I would do:** I would not rely on it. Store a normalized search column (`title_search = title.lowercase(Locale.ROOT)`, filled in the repository or a converter) and search with `title_search LIKE '%' || :q || '%'` after lowercasing `q` in Kotlin. For bigger data, use an `@Fts4` table, whose `unicode61` tokenizer case-folds Cyrillic and is fast for full-text search.

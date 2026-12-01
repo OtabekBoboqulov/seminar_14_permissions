@@ -30,4 +30,21 @@ interface NoteDao {
 
     @Query("SELECT * FROM notes")
     fun observeAll(): Flow<List<Note>>
+
+    // ---- Q6: queries for the search box ----
+
+    @Query("SELECT * FROM notes ORDER BY created_at DESC")
+    fun observeNewestFirst(): Flow<List<Note>>
+
+    @Query("SELECT * FROM notes WHERE id = :id")
+    suspend fun getById(id: Long): Note?
+
+    @Query("SELECT * FROM notes WHERE title LIKE '%' || :q || '%' ORDER BY created_at DESC")
+    fun search(q: String): Flow<List<Note>>
+
+    @Query("SELECT COUNT(*) FROM notes")
+    suspend fun count(): Int
+
+    @Query("SELECT * FROM notes WHERE created_at > :timestamp ORDER BY created_at")
+    suspend fun createdAfter(timestamp: Long): List<Note>
 }
