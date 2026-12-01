@@ -100,16 +100,26 @@ class MigrationTest {
         assertEquals(emptyList<String>(), db.rows("PRAGMA foreign_key_check"))
     }
 
+    /** Q29: v5 adds the users cache table, an @AutoMigration without spec. */
+    @Test
+    fun autoMigrate4To5_addsUsersTable() {
+        createV2WithData()
+        helper.runMigrationsAndValidate(testDb, 4, true, MIGRATION_3_4).close()
+        val db = helper.runMigrationsAndValidate(testDb, 5, true)
+        report("Q29 4->5 users columns", db.rows("PRAGMA table_info(users)").map { it.split(" ")[1] })
+        assertEquals(2, db.rows("SELECT * FROM notes").size)
+    }
+
     /** All the way from the oldest supported version, the way a long-absent user updates. */
     @Test
-    fun migrateAll_1To4() {
+    fun migrateAll_1ToLatest() {
         helper.createDatabase(testDb, 1).apply {
             execSQL("INSERT INTO notes (id, title, body, created_at, pinned) VALUES (1, 'From v1', 'old body', 1000, 0)")
             close()
         }
-        val db = helper.runMigrationsAndValidate(testDb, 4, true, *ALL_MIGRATIONS)
+        val db = helper.runMigrationsAndValidate(testDb, 5, true, *ALL_MIGRATIONS)
         val rows = db.rows("SELECT id, title, content, priority FROM notes")
-        report("Q25 1->4 notes", rows)
+        report("Q25 1->5 notes", rows)
         assertEquals(listOf("1 From v1 old body NORMAL"), rows)
     }
 

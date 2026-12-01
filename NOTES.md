@@ -787,3 +787,49 @@ BUILD SUCCESSFUL
 ConvertersTest 7/7 · NoteValidationTest 3/3 · SortOrderTest 2/2 · NoteViewModelTest 5/5
 ```
 `StandardTestDispatcher` does not run coroutines until the test lets it (`advanceUntilIdle()`, `advanceTimeBy()`). That makes the debounce test deterministic, with no real waiting.
+
+### Q29 (hands-on) - Offline-first GitHub users
+
+`data/users/`:
+
+| Piece | What it is |
+|---|---|
+| `GitHubUserDto` | the network model (`@SerializedName("avatar_url")`) |
+| `GitHubService` | Retrofit 2.9.0 + Gson, `GET users?per_page=10` |
+| `UserEntity(id, login, avatarUrl, position)` | the Room cache; `position` keeps the server's order |
+| `User` | the UI model |
+| `UserDao` | `observeAll(): Flow`, plus `@Transaction suspend fun replaceAll(users) { deleteAll(); insertAll(users) }` |
+| `UsersRepository` | `users: Flow<List<User>>` is read **only from Room**. `refresh(): Result<Int>` fetches, then `replaceAll`. Any exception except cancellation becomes `Result.failure` and the cache is untouched. |
+
+The new table makes this **schema version 5**: `AutoMigration(from = 4, to = 5)`, no spec needed for an added table, plus `schemas/.../5.json`. `MigrationTest.autoMigrate4To5_addsUsersTable` and `migrateAll_1ToLatest` (1→5) pass.
+
+The UI is a **Users** tab. It shows the cached list immediately, refreshes in `LaunchedEffect`, and on failure shows "Offline, showing cached users (...)". The manifest got the `INTERNET` permission. A **debug-only** `network_security_config` (`app/src/debug/`) allows cleartext HTTP to `127.0.0.1`/`localhost`, which MockWebServer needs on Android 9+.
+
+`OfflineFirstTest` (device, MockWebServer 4.12.0, a database **file**, so a "launch" means reopening the stored cache):
+```
+Q29 launch 1: refresh: Success(2)
+Q29 launch 1: users from Room: [mojombo, defunkt]                 request: GET /users?per_page=10 HTTP/1.1
+Q29 launch 2 (server down): users before refresh: [mojombo, defunkt]
+Q29 launch 2 (server down): refresh: java.net.ConnectException: Failed to connect to localhost/127.0.0.1:58613
+Q29 launch 2 (server down): users after refresh: [mojombo, defunkt]
+Q29 launch 3 (404): refresh: retrofit2.HttpException: HTTP 404 Client Error
+Q29 launch 3 (404): users after refresh: [mojombo, defunkt]
+Q29 after two refreshes: [pjhyett]        <- refreshReplacesTheWholeTable: old rows replaced, not merged
+```
+
+On the phone with the real API, the Users tab shows `Updated: 10 users from GitHub`. Screenshot: `screenshots/q29_users_from_github.png`.
+
+**A real migration failure on my own phone.** The first launch of this build crashed:
+```
+android.database.sqlite.SQLiteException: no such column: notebookId (code 1 SQLITE_ERROR), while compiling:
+INSERT INTO `_new_notes` (`id`,`title`,`content`,`created_at`,`pinned`,`notebookId`,`updated_at`,`priority`) SELECT ... FROM `notes`
+```
+The phone still had the `note_database` from Q3. Its `user_version` was 1, but it was created **before** notebooks, tags and schema export existed. During Q3–Q22 I kept changing the "version 1" schema without bumping the version, the mistake from Q22. Room believed the file was the exported `1.json`, ran 1→2→3, and the 2→3 rebuild read a column that file never had.
+
+`fallbackToDestructiveMigration` did **not** help. It only applies when **no** migration path exists, not when a migration fails.
+
+Lessons:
+1. Bump the version (or wipe dev data) on **every** schema change, even before the first release.
+2. Exported schemas are the only definition of "version N" you can trust.
+
+No user ever had this file, so I deleted the dev database (`adb shell run-as com.example.notes rm -f databases/note_database*`) and the app started cleanly.

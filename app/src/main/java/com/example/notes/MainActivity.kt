@@ -24,6 +24,7 @@ import com.example.notes.ui.notebooks.NotebooksRoute
 import com.example.notes.ui.notes.NoteRoute
 import com.example.notes.ui.notes.NoteRouteByHand
 import com.example.notes.ui.tags.TagsDebugScreen
+import com.example.notes.ui.users.UsersScreen
 import com.example.notes.ui.theme.NotesTheme
 
 class MainActivity : ComponentActivity() {
@@ -47,6 +48,7 @@ class MainActivity : ComponentActivity() {
                             "Notes" -> if (byHand) NoteRouteByHand() else NoteRoute()
                             "Notebooks" -> NotebooksRoute()
                             "Tags" -> TagsDebugScreen()
+                            "Users" -> UsersScreen()
                             "Debug" -> {
                                 val dao = DatabaseProvider.getDatabase(applicationContext).noteDao()
                                 DebugScreen(viewModel { DebugViewModel(dao) })
@@ -61,6 +63,6 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_VM_BY_HAND = "vm_by_hand"
         const val EXTRA_TAB = "tab"
-        val TABS = listOf("Notes", "Notebooks", "Tags", "Debug")
+        val TABS = listOf("Notes", "Notebooks", "Tags", "Users", "Debug")
     }
 }
