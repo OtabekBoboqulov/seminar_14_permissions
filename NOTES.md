@@ -472,3 +472,22 @@ w: [ksp] .../data/Note.kt:23: notebookId column references a foreign key but it 
 full table scans whenever parent table is modified so you are highly advised to create an index that covers this column.
 ```
 Each time a notebook is deleted or its id changes, SQLite must find the child rows (`SELECT ... FROM notes WHERE notebookId = ?`) to cascade or check. Without an index on the child column that is a **full scan of `notes` for every parent change**, which is slow on big tables. The same index also makes the `@Relation` query fast. Room only warns, because the schema is still valid.
+
+### Q18 (hands-on) - Testing the constraints
+
+`Q18ConstraintsTest` runs on an in-memory database on the device. It uses `assertFailsWith` with the exact type I observed, `android.database.sqlite.SQLiteConstraintException`:
+
+```
+Q18 PRAGMA foreign_keys: 1                                   <- Room switched enforcement on
+Q18 cascade: notes left after deleting the notebook: 1       <- 3 children deleted, the loose note stays
+Q18 unknown notebookId -> android.database.sqlite.SQLiteConstraintException:
+    FOREIGN KEY constraint failed (code 787 SQLITE_CONSTRAINT_FOREIGNKEY)
+Q18 RESTRICT delete -> android.database.sqlite.SQLiteConstraintException:
+    FOREIGN KEY constraint failed (code 1811 SQLITE_CONSTRAINT_TRIGGER)
+```
+
+`Note` uses `CASCADE`, so the `RESTRICT` case uses two plain tables (`r_notebook` and `r_note ... ON DELETE RESTRICT`) created with `execSQL` on the **same** Room connection. After the children are removed, the same delete succeeds.
+
+Both failures throw the same exception class, and the SQLite code tells them apart:
+- **787** (`SQLITE_CONSTRAINT_FOREIGNKEY`): a child points to a parent that does not exist.
+- **1811** (`SQLITE_CONSTRAINT_TRIGGER`): SQLite implements `RESTRICT` as an immediate action that fires before the row is deleted.
