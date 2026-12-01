@@ -36,6 +36,11 @@ android {
     }
 }
 
+// Q23: Room writes schemas/<database class>/<version>.json at every build (keep them in git)
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     // Room (lecture slides 6-8). The compiler runs with KSP, not kapt.
     implementation(libs.room.runtime)
