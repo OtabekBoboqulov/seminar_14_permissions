@@ -114,3 +114,28 @@ Q04 duplicate PK -> android.database.sqlite.SQLiteConstraintException:
 
 - **Missing row:** `@Update` and `@Delete` do **not** throw. They return `0` rows changed or deleted, so the caller has to check the number.
 - **Duplicate primary key:** the default strategy is `OnConflictStrategy.ABORT` (the generated SQL is `INSERT OR ABORT`). `@Insert` throws `android.database.sqlite.SQLiteConstraintException` (`SQLITE_CONSTRAINT_PRIMARYKEY`), and the statement is rolled back.
+
+### Q5 (hands-on) - Reading Room's compile-time errors
+
+I introduced each mistake on its own, ran `./gradlew :app:kspDebugKotlin`, copied the error and reverted the change. The code in the repo is the fixed version.
+
+**1. Selecting a column that does not exist** (`@Query("SELECT subtitle FROM notes") suspend fun subtitles(): List<String>`)
+```
+e: [ksp] .../data/NoteDao.kt:32: There is a problem with the query: [SQLITE_ERROR] SQL error or missing database (no such column: subtitle)
+```
+→ `no such column: subtitle` plus `NoteDao.kt:32` names the exact token and line. Fix the column name or the entity.
+
+**2. A return type Room cannot map** (`@Query("SELECT * FROM notes WHERE id = :id") suspend fun findById(id: Long): java.time.Instant`)
+```
+e: [ksp] .../data/NoteDao.kt:32: Not sure how to convert the query result to this function's return type (java.time.Instant).
+```
+→ The part in parentheses is the type Room cannot build from the columns. Return `Note`/`Note?`, a POJO whose properties match the selected columns, or a single column type.
+(When I tried `List<Thread>`, Room listed every property of `Thread` it could not read: `Cannot figure out how to read this property from a statement. - contextClassLoader in java.lang.Thread`.)
+
+**3. An entity field Room cannot store**
+`java.util.UUID` (the example in the question) **compiled without an error**. Room 2.8 has a built-in UUID adapter, and the generated schema was `` `uuid` BLOB ``. So I used `java.time.Instant`, which has no built-in support:
+```
+e: [ksp] .../data/Note.kt:20: Cannot figure out how to save this property into database. You can consider adding a type converter for it.
+e: [ksp] .../data/Note.kt:20: Cannot figure out how to read this property from a statement.
+```
+→ `You can consider adding a type converter for it` is the fix. Add a `@TypeConverter` pair (`Instant` ↔ `Long`), as in Q9.
