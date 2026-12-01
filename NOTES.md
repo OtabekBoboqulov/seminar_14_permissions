@@ -60,3 +60,36 @@ public override suspend fun insert(note: Note): Long = performSuspending(__db, f
 The generated code shows several things. `nullif(?, 0)` makes `id = 0` become `NULL`, so SQLite generates the id. `OR ABORT` is the default conflict strategy. `performSuspending` runs the statement off the main thread.
 
 **Why KSP over KAPT (slide 8):** KAPT first generates Java stubs for every Kotlin file and then runs a Java annotation processor. KSP reads the Kotlin symbols directly. KSP is therefore faster, it is the recommended path for new projects, and it is the only one that generates Kotlin code. KAPT is in maintenance mode.
+
+### Q3 (hands-on) - A real `Note` entity
+
+`data/Note.kt`: `Note(id, title, body, createdAt, pinned)`. It has `@PrimaryKey(autoGenerate = true)`, `@ColumnInfo(name = "created_at")`, `indices = [Index("created_at")]` and an `@Ignore var isSelected`.
+
+**What I ran into:** I first put `@Ignore val isSelected: Boolean = false` into the primary constructor. KSP rejected it:
+
+```
+e: [ksp] Note.kt:13: Entities and data classes must have a usable public constructor. You can have an empty
+constructor or a constructor whose parameters match the properties (by name and type).
+<init> -> [..., param:pinned -> matched property:pinned, param:isSelected -> matched property:unmatched]
+```
+
+Room needs a constructor whose parameters are all columns. I moved the ignored flag into the class body, and then the build passed.
+
+**Device check.** The device is a Xiaomi 21121119SG on Android 11. MIUI blocks `adb shell input` without the "USB debugging (Security settings)" option, so `Q03SeedOnDeviceTest` (androidTest) inserts the three notes into the real `note_database`. The schema below was read from the pulled database file with `adb exec-out run-as com.example.notes cat databases/note_database`. Database Inspector shows the same three rows and columns.
+
+```
+CREATE TABLE `notes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL,
+                      `body` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `pinned` INTEGER NOT NULL)
+CREATE INDEX `index_notes_created_at` ON `notes` (`created_at`)
+
+(1, 'Buy milk',        'body 0', 1796116845593, 1)
+(2, 'Read lecture 21', 'body 1', 1796116845682, 0)
+(3, 'Call mom',        'body 2', 1796116845700, 0)
+```
+
+- The column is named `created_at`, not `createdAt`.
+- The index `index_notes_created_at` exists.
+- `isSelected` is **absent** from the table.
+- The `Boolean` `pinned` is stored as `INTEGER` (0 or 1).
+
+Screenshot of the app: `screenshots/q03_three_notes.png`.
