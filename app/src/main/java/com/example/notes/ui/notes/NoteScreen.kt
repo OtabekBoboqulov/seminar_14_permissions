@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -20,21 +21,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.example.notes.data.Note
 
-/** Stateless screen (slide 18): it only reads state and calls back. */
+/** Stateless screen (slide 18): it only reads UI state and calls back. No entity, no DAO. */
 @Composable
 fun NoteScreen(
-    notes: List<Note>,
+    notes: List<NoteUi>,
     query: String,
     onQueryChange: (String) -> Unit,
+    sortOrder: SortOrder,
+    onSortOrderChange: (SortOrder) -> Unit,
     error: String?,
     onAdd: (String) -> Boolean,
-    onDelete: (Note) -> Unit,
+    onDelete: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var text by rememberSaveable { mutableStateOf("") }
-    Column(modifier.padding(16.dp)) {
+    Column(modifier.padding(horizontal = 16.dp)) {
         OutlinedTextField(
             value = query,
             onValueChange = onQueryChange,
@@ -42,6 +44,15 @@ fun NoteScreen(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SortOrder.all.forEach { order ->
+                FilterChip(
+                    selected = order == sortOrder,
+                    onClick = { onSortOrderChange(order) },
+                    label = { Text(order.label) },
+                )
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = text,
@@ -61,8 +72,12 @@ fun NoteScreen(
         LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(notes, key = { it.id }) { note ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(note.title, Modifier.weight(1f))
-                    TextButton(onClick = { onDelete(note) }) { Text("Delete") }
+                    Column(Modifier.weight(1f)) {
+                        Text((if (note.pinned) "📌 " else "") + note.title, style = MaterialTheme.typography.bodyLarge)
+                        if (note.preview.isNotEmpty()) Text(note.preview, style = MaterialTheme.typography.bodySmall)
+                        Text(note.dateText, style = MaterialTheme.typography.labelSmall)
+                    }
+                    TextButton(onClick = { onDelete(note.id) }) { Text("Delete") }
                 }
             }
         }

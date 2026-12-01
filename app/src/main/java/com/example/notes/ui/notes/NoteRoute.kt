@@ -33,10 +33,13 @@ private fun NoteList(vm: NoteViewModel, mode: String, modifier: Modifier) {
     val notes by vm.notes.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val query by vm.query.collectAsStateWithLifecycle()
+    val sortOrder by vm.sortOrder.collectAsStateWithLifecycle()
     NoteScreen(
         notes = notes,
         query = query,
         onQueryChange = vm::onQueryChange,
+        sortOrder = sortOrder,
+        onSortOrderChange = vm::onSortOrderChange,
         error = error,
         onAdd = vm::addNote,
         onDelete = vm::deleteNote,

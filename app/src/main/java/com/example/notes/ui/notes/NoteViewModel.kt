@@ -14,10 +14,12 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
@@ -25,6 +27,7 @@ class NoteViewModel(
     private val dao: NoteDao,
     /** Q14: how long the search box must be quiet before Room is queried. */
     searchDebounceMs: Long = SEARCH_DEBOUNCE_MS,
+    private val zone: ZoneId = ZoneId.systemDefault(),
 ) : ViewModel() {
 
     init {
@@ -39,11 +42,22 @@ class NoteViewModel(
         _query.value = text
     }
 
-    /** Q14: query -> debounce -> flatMapLatest (cancels the previous search) -> stateIn. */
-    val notes: StateFlow<List<Note>> = _query
+    private val _sortOrder = MutableStateFlow<SortOrder>(SortOrder.NewestFirst)
+    val sortOrder: StateFlow<SortOrder> = _sortOrder
+
+    fun onSortOrderChange(order: SortOrder) {
+        _sortOrder.value = order
+    }
+
+    /** Q14: query -> debounce -> flatMapLatest (cancels the previous search). */
+    private val matchingNotes = _query
         .debounce(searchDebounceMs)
-        .flatMapLatest { q -> if (q.isBlank()) dao.observeNewestFirst() else dao.search(q.trim()) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .flatMapLatest { q -> if (q.isBlank()) dao.observeAll() else dao.search(q.trim()) }
+
+    /** Q15: rows from Room + the chosen order -> UI models. */
+    val notes: StateFlow<List<NoteUi>> =
+        combine(matchingNotes, _sortOrder) { notes, order -> notes.sortedBy(order).map { it.toUi(zone) } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _error = MutableStateFlow<String?>(null)
     /** Validation message for the input field, null when the last input was fine. */
@@ -66,8 +80,8 @@ class NoteViewModel(
         return true
     }
 
-    fun deleteNote(note: Note) {
-        viewModelScope.launch { dao.delete(note) }
+    fun deleteNote(id: Long) {
+        viewModelScope.launch { dao.deleteById(id) }
     }
 
     companion object {

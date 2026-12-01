@@ -390,3 +390,34 @@ Q14 results (both): [Salomat bo'ling]
 ```
 
 **Result:** without `debounce`, 7 keystrokes made **7 queries**, one per character, and 6 of them were thrown away. With `debounce(300)`, only **1 query** ran, for the final word. The result on screen is the same.
+
+### Q15 (hands-on) - `SortOrder`, `combine` and a UI model
+
+`ui/notes/NoteUi.kt`:
+- `sealed interface SortOrder { NewestFirst, ByTitle, PinnedFirst }`.
+- `NoteUi(id, title, preview, dateText, pinned)`.
+- `Note.toUi()`: the preview is the first line of `body`, cut to 40 chars. `dateText` looks like `1 Jan 1970, 00:00`.
+- `List<Note>.sortedBy(order)`.
+
+`NoteViewModel`:
+
+```kotlin
+val notes: StateFlow<List<NoteUi>> =
+    combine(matchingNotes /* dao.observeAll() or dao.search(q) */, _sortOrder) { notes, order ->
+        notes.sortedBy(order).map { it.toUi(zone) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+```
+
+The DAO keeps **one** observe query and one search query, and the ordering is UI logic. `NoteScreen` now takes `List<NoteUi>` and `onDelete(id: Long)`, and it no longer imports `data.Note`. Filter chips **Date / Title / Pinned** switch the order.
+
+**Ties:** every order ends with "newest first, then id". Two notes with the same title therefore always come out in the same order, and the list does not jump around between emissions.
+
+`SortOrderTest` (JVM) uses five notes, two of them titled `Apple` (ids 2 and 4):
+
+| Order | Expected ids |
+|---|---|
+| `NewestFirst` | 5, 4, 3, 2, 1 |
+| `ByTitle` (case-insensitive) | **4, 2** (Apple, newer first), 1 banana, 3 cherry, 5 date |
+| `PinnedFirst` | 5, 3 (pinned, newest first), then 4, 2, 1 |
+
+`mapsToUiModel` checks the mapping. Note 1 becomes `NoteUi(1, "banana", "yellow", "1 Jan 1970, 00:00", false)`: the second body line is not in the preview, and the zone is UTC in the test. A 60-character body is cut to 40, and an empty body gives an empty preview.
