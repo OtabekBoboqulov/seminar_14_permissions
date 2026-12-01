@@ -204,7 +204,21 @@ Q08 allowMainThreadQueries db on main: 1 rows on main
 
 **Why it must never reach production:** the query still runs synchronously on the UI thread. On a real database (thousands of rows, a slow flash chip, another transaction holding the lock) the UI freezes. The result is dropped frames, then an ANR. The flag hides the bug instead of fixing it, so the database in `DatabaseProvider` is built **without** it.
 
-**The suspend version:** in `debugButtons()` (`Q08DebugButtonsUiTest`) the text says `launched on 'main', resumed on 'main'`. `viewModelScope` uses `Dispatchers.Main.immediate`, and the coroutine starts and finishes on the main thread. Only the SQL runs on Room's executor while the coroutine is suspended, so no `withContext(Dispatchers.IO)` is needed.
+**The buttons in the app** (`ui/Q08DebugButtonsUiTest`, run on the `Medium_Phone` emulator because MIUI blocks test-driven taps, logcat):
+
+```
+SEMINAR : blocking query on main thread
+java.lang.IllegalStateException: Cannot access database on the main thread since it may potentially lock the UI for a long period of time.
+    at androidx.room.RoomDatabase.assertNotMainThread(RoomDatabase.android.kt:592)
+    at androidx.room.util.DBUtil.performBlocking(...)
+    at com.example.notes.data.NoteDao_Impl.getAllBlocking(NoteDao_Impl.kt:201)
+    at com.example.notes.ui.debug.DebugViewModel.blockingFromClick(DebugViewModel.kt:19)
+    at com.example.notes.ui.debug.DebugScreenKt.DebugScreen$lambda$...(DebugScreen.kt:17)
+    at androidx.compose.foundation.ClickableNode.onPointerEvent-H0pRuoY(Clickable.kt:935)
+SEMINAR : suspend getAll() -> 0 notes, launched on 'main', resumed on 'main'
+```
+
+**The suspend version:** the text says `launched on 'main', resumed on 'main'`. `viewModelScope` uses `Dispatchers.Main.immediate`, and the coroutine starts and finishes on the main thread. Only the SQL runs on Room's executor while the coroutine is suspended, so no `withContext(Dispatchers.IO)` is needed.
 
 ### Q9 (hands-on) - Type converters
 
@@ -255,3 +269,48 @@ When all `work_*` columns are `NULL`, Room reads `workAddress` back as `null` (L
 **Rule: `@Embedded` or a separate table?**
 - Use **`@Embedded`** for a small value object that belongs to exactly one row and always comes with it (1:1). Examples: an address, a geo point, a money amount. You get no join, and you can still query the columns (`WHERE work_city = 'Tashkent'`).
 - Use a **separate table** with a foreign key or `@Relation` when the data is 1:N or N:M, is shared between rows, has its own identity or lifecycle, or the number of items varies. Examples: several addresses per contact, tags (Q20), notes of a notebook (Q16).
+
+## Section 3 - ViewModel, Flow & Compose
+
+### Q11 (hands-on) - ViewModel by hand vs. a factory
+
+`ui/notes/NoteViewModel.kt` has `NoteViewModel(dao)` and `NoteViewModel.Factory`:
+
+```kotlin
+val Factory = viewModelFactory {
+    initializer {
+        val app = this[APPLICATION_KEY] as Application
+        NoteViewModel(DatabaseProvider.getDatabase(app).noteDao())
+    }
+}
+```
+
+`ui/notes/NoteRoute.kt` has two versions of the screen:
+- `NoteRouteByHand()` uses `remember { NoteViewModel(dao) }`. This is the wrong way.
+- `NoteRoute(vm = viewModel(factory = NoteViewModel.Factory))` is the right way.
+
+Start the app with `adb shell am start -n com.example.notes/.MainActivity --ez vm_by_hand true` to see the by-hand version.
+
+`ui/Q11RotationUiTest` starts the activity, rotates to landscape and back to portrait, and logs `hashCode` (emulator):
+
+```
+--- by hand ---
+Q11 NoteViewModel created, hashCode=4785537
+Q11 [by hand] screen uses NoteViewModel hashCode=4785537
+Q11 NoteViewModel created, hashCode=121172004      <- rotation 1: new object
+Q11 [by hand] screen uses NoteViewModel hashCode=121172004
+Q11 NoteViewModel created, hashCode=184742821      <- rotation 2: new object again
+Q11 [by hand] screen uses NoteViewModel hashCode=184742821
+Q11 by hand: instances after start + 2 rotations: 3
+
+--- factory ---
+Q11 NoteViewModel created, hashCode=184011692
+Q11 [factory] screen uses NoteViewModel hashCode=184011692
+Q11 [factory] screen uses NoteViewModel hashCode=184011692   <- after rotation 1: same object
+Q11 [factory] screen uses NoteViewModel hashCode=184011692   <- after rotation 2: same object
+Q11 factory: instances after start + 2 rotations: 1
+```
+
+**By hand:** `remember` lives in the composition, and the composition is destroyed with the Activity on rotation. Every rotation creates a new ViewModel, its state is lost, and the old one is never `onCleared()`, so its `viewModelScope` is never cancelled (a leak).
+
+**Factory:** `viewModel()` asks the Activity's `ViewModelStore`, which survives configuration changes. After rotation the same instance is returned, and the factory is only used the first time.
